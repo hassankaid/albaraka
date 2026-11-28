@@ -12,9 +12,7 @@
 // Rafraîchi toutes les minutes (la synchro avec les agendas perso tourne toutes les 5 min).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import PhoneInput, { isValidPhoneNumber } from "react-phone-number-input";
-import frLocale from "react-phone-number-input/locale/fr.json";
-import "react-phone-number-input/style.css";
+import { PhoneInputField, isValidPhoneNumber } from "@/components/ui/PhoneInputField";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
@@ -368,7 +366,7 @@ function ReserverPour({ info, onFermer, onFait }: { info: { hote: Hote; date: st
               <Input placeholder="Prénom" value={prenom} onChange={(e) => setPrenom(e.target.value)} />
               <Input placeholder="Nom (facultatif)" value={nom} onChange={(e) => setNom(e.target.value)} />
               <Input placeholder="E-mail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-              <div className="rounded-md border px-3 py-2"><PhoneInput international defaultCountry="FR" labels={frLocale} value={tel} onChange={setTel} placeholder="Téléphone" /></div>
+              <PhoneInputField value={tel} onChange={setTel} placeholder="Téléphone" />
               <Button onClick={reserver} disabled={envoi}>{envoi && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Réserver et envoyer la confirmation</Button>
             </div>
           )}

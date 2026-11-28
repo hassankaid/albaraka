@@ -13,9 +13,7 @@
 // avec les mêmes paramètres que Calendly : la page compte le rendez-vous pour
 // les pixels exactement comme avant.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import PhoneInput, { isValidPhoneNumber } from "react-phone-number-input";
-import frLocale from "react-phone-number-input/locale/fr.json";
-import "react-phone-number-input/style.css";
+import TelephoneInternational, { isValidPhoneNumber } from "@/components/TelephoneInternational";
 import {
   appelAgenda, cleJour, ErreurAgenda, formatHeure, formatJour, fuseauDuNavigateur, suiviDeLaPage,
   type EvenementPublic, type RdvPublic,
@@ -169,7 +167,7 @@ export default function ReservationAgenda({ cle, jeton, prefill, onReserve, deca
   // Revenir en haut du calendrier quand on change d'écran (téléphone surtout).
   useEffect(() => {
     const el = cadre.current;
-    if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView?.({ behavior: "smooth", block: "start" });
   }, [etape]);
 
   async function confirmer() {
@@ -278,7 +276,7 @@ export default function ReservationAgenda({ cle, jeton, prefill, onReserve, deca
                 onClick={() => {
                   setJour(k); setChoisi(null); setErreur(null);
                   // Téléphone : les heures sont sous le calendrier → on y descend.
-                  if (!moyen) setTimeout(() => colHeures.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+                  if (!moyen) setTimeout(() => colHeures.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 50);
                 }}
               >
                 {Number(k.slice(8))}
@@ -330,10 +328,8 @@ export default function ReservationAgenda({ cle, jeton, prefill, onReserve, deca
             <label><span className="alr-label">E-mail *</span>
               <input className="alr-input" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
             <div>
-              <span className="alr-label">{ev?.question_telephone ?? "Numéro de téléphone"} *</span>
-              <div className="alr-input alr-tel">
-                <PhoneInput international defaultCountry="FR" labels={frLocale} value={tel} onChange={setTel} />
-              </div>
+              <label className="alr-label" htmlFor="alr-tel">{ev?.question_telephone ?? "Numéro de téléphone"} *</label>
+              <TelephoneInternational id="alr-tel" value={tel} onChange={setTel} erreur={erreur === MESSAGES.telephone} />
             </div>
             <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={piege} onChange={(e) => setPiege(e.target.value)}
               style={{ position: "absolute", left: -9999, width: 1, height: 1, opacity: 0 }} name="site_web" />
@@ -414,10 +410,7 @@ const CSS = `
 .alr--moyen .alr-duo{grid-template-columns:1fr 1fr}
 .alr-label{display:block;font-size:14px;font-weight:600;margin-bottom:6px;color:var(--encre)}
 .alr-input{width:100%;height:50px;padding:0 14px;border:1.5px solid var(--ligne);border-radius:12px;font-size:16px;color:var(--encre);background:#fff;outline:none;font-family:inherit}
-.alr-input:focus,.alr-tel:focus-within{border-color:var(--or);box-shadow:0 0 0 3px rgba(201,160,78,.2)}
-.alr-tel{display:flex;align-items:center;padding:0 12px}
-.alr-tel .PhoneInput{display:flex;align-items:center;gap:10px;width:100%}
-.alr-tel input.PhoneInputInput{flex:1;min-width:0;height:44px;border:none;outline:none;font-size:16px;color:var(--encre);background:transparent;font-family:inherit}
+.alr-input:focus{border-color:var(--or);box-shadow:0 0 0 3px rgba(201,160,78,.2)}
 .alr-retour{display:inline-flex;align-items:center;gap:6px;margin-bottom:18px;padding:0;background:none;border:none;color:var(--orf);font-weight:600;font-size:14px;cursor:pointer}
 .alr-alerte{margin-bottom:16px;padding:12px 14px;border-radius:12px;background:#FCEBEA;color:#B3261E;font-size:14px;font-weight:500}
 .alr-legal{margin:12px 0 0;font-size:12px;color:var(--gris);line-height:1.5;text-align:center}
