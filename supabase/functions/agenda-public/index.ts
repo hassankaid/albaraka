@@ -154,7 +154,10 @@ serve(async (req) => {
         if (b.action === "gestion") {
           return json({
             evenement: publicEvenement(t.ev),
-            rdv: { debut: t.rdv.debut, fin: t.rdv.fin, statut: t.rdv.statut, prenom: t.rdv.prenom, hote: h?.nom_affiche ?? null, jeton_gestion: t.rdv.jeton_gestion },
+            rdv: {
+              debut: t.rdv.debut, fin: t.rdv.fin, statut: t.rdv.statut, prenom: t.rdv.prenom, hote: h?.nom_affiche ?? null, jeton_gestion: t.rdv.jeton_gestion,
+              visio_url: t.rdv.statut === "confirme" ? t.rdv.visio_url : null,
+            },
             modifiable: t.rdv.statut === "confirme" && t.ev.annulation_autorisee && Date.parse(t.rdv.debut) > Date.now(),
           });
         }

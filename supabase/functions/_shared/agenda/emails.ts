@@ -21,7 +21,7 @@ const PLATEFORME = "https://plateforme.albarakaecosysteme.com";
 export type RdvEmail = {
   id: string; debut: string; fin: string; statut: string; prenom: string; nom: string | null; email: string;
   telephone: string | null; fuseau_prospect: string | null; jeton_gestion: string; jeton_reservation?: string | null;
-  uid_ics: string; sequence_ics: number; call_id?: string | null;
+  uid_ics: string; sequence_ics: number; call_id?: string | null; visio_url?: string | null;
 };
 export type Changement = "cree" | "decale" | "annule";
 
@@ -93,7 +93,8 @@ ${lignes.map(([k, v]) => `<tr><td style="padding:10px 14px;font-size:13px;color:
 
 function lieuProspect(ev: Evenement, rdv: RdvEmail) {
   if (ev.lieu_type === "telephone") return rdv.telephone ? `On t'appelle au ${echap(rdv.telephone)}` : "Par téléphone";
-  if (ev.lieu_type === "zoom") return ev.lieu_detail ? `Visio Zoom : <a href="${echap(ev.lieu_detail)}">${echap(ev.lieu_detail)}</a>` : "Visio Zoom (le lien t'est envoyé avant le rendez-vous)";
+  const lien = rdv.visio_url ?? ev.lieu_detail;
+  if (ev.lieu_type === "zoom") return lien ? `Visio Zoom : <a href="${echap(lien)}">rejoindre la réunion</a>` : "Visio Zoom (le lien t'est envoyé avant le rendez-vous)";
   return ev.lieu_detail ? echap(ev.lieu_detail) : "—";
 }
 
@@ -134,11 +135,12 @@ export async function suiteEmails(
   const gestion = `${PLATEFORME}/rendez-vous/${rdv.jeton_gestion}`;
   const reprendre = `${PLATEFORME}/reserver/${ev.cle}${rdv.jeton_reservation ? `?jeton=${rdv.jeton_reservation}` : ""}`;
   const methode = quoi === "annule" ? "CANCEL" : "REQUEST";
-  const descProspect = `${ev.nom} avec ${hote.nom_affiche}.\n${ev.lieu_type === "telephone" ? `On t'appelle au ${rdv.telephone ?? "numéro indiqué"}.` : ""}\nDéplacer ou annuler : ${gestion}`;
-  const icsProspect = ics({ methode, uid: rdv.uid_ics, sequence: seq, debut: rdv.debut, fin: rdv.fin, titre: `${ev.nom} · Al Baraka`, description: descProspect, lieu: ev.lieu_type === "zoom" ? ev.lieu_detail : null, invite: { nom: qui, email: rdv.email } });
+  const visio = rdv.visio_url ?? (ev.lieu_type === "zoom" ? ev.lieu_detail : null);
+  const descProspect = `${ev.nom} avec ${hote.nom_affiche}.\n${ev.lieu_type === "telephone" ? `On t'appelle au ${rdv.telephone ?? "numéro indiqué"}.` : visio ? `Visio Zoom : ${visio}` : ""}\nDéplacer ou annuler : ${gestion}`;
+  const icsProspect = ics({ methode, uid: rdv.uid_ics, sequence: seq, debut: rdv.debut, fin: rdv.fin, titre: `${ev.nom} · Al Baraka`, description: descProspect, lieu: visio, invite: { nom: qui, email: rdv.email } });
   const icsHote = ics({
     methode, uid: `hote-${rdv.uid_ics}`, sequence: seq, debut: rdv.debut, fin: rdv.fin, titre: `${ev.nom} · ${qui}`,
-    description: `Téléphone : ${rdv.telephone ?? "—"}\nE-mail : ${rdv.email}`, lieu: ev.lieu_type === "telephone" ? rdv.telephone : ev.lieu_detail,
+    description: `Téléphone : ${rdv.telephone ?? "—"}\nE-mail : ${rdv.email}${visio ? `\nVisio Zoom : ${visio}` : ""}`, lieu: ev.lieu_type === "telephone" ? rdv.telephone : visio,
     invite: { nom: hote.nom_affiche, email: hote.email_reponse },
   });
 
@@ -163,7 +165,10 @@ export async function suiteEmails(
   }[quoi];
 
   const fiche = rdv.call_id ? `${PLATEFORME}/calls?call=${rdv.call_id}` : `${PLATEFORME}/calls`;
-  const detailsHote = encadre([["Quand", echap(qh.texte)], ["Prospect", echap(qui)], ["Téléphone", echap(rdv.telephone ?? "—")], ["E-mail", echap(rdv.email)], ["Agenda", echap(ev.nom)]]);
+  const detailsHote = encadre([
+    ["Quand", echap(qh.texte)], ["Prospect", echap(qui)], ["Téléphone", echap(rdv.telephone ?? "—")], ["E-mail", echap(rdv.email)], ["Agenda", echap(ev.nom)],
+    ...(visio ? [["Visio", `<a href="${echap(visio)}">rejoindre la réunion Zoom</a>`] as [string, string]] : []),
+  ]);
   const hoteMail = {
     cree: { objet: `Nouveau RDV : ${qui} — ${qh.texte}`, html: gabarit("Nouveau rendez-vous", detailsHote, { texte: "Ouvrir dans la plateforme", lien: fiche }) },
     decale: {

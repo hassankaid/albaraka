@@ -17,7 +17,7 @@ export type EvenementPublic = {
   prefill?: { prenom: string | null; nom: string | null; email: string | null; telephone: string | null } | null;
 };
 
-export type RdvPublic = { debut: string; fin: string; hote: string | null; jeton_gestion: string; statut?: string; prenom?: string };
+export type RdvPublic = { debut: string; fin: string; hote: string | null; jeton_gestion: string; statut?: string; prenom?: string; visio_url?: string | null };
 
 export class ErreurAgenda extends Error {
   constructor(public code: string, public statut: number) {

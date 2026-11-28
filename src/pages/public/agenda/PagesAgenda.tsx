@@ -106,6 +106,14 @@ export function GestionRendezVous() {
         </div>
       </div>
 
+      {g.rdv.visio_url && (
+        <p style={{ textAlign: "center", marginTop: 18 }}>
+          <a href={g.rdv.visio_url} target="_blank" rel="noreferrer" style={{ display: "inline-block", padding: "12px 22px", borderRadius: 999, background: OR, color: "#1A1206", fontWeight: 700, textDecoration: "none" }}>
+            Rejoindre la visio Zoom
+          </a>
+        </p>
+      )}
+
       {message && <p style={{ textAlign: "center", marginTop: 18, color: CREME }}>{message}</p>}
 
       {annule && (

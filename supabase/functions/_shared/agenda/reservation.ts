@@ -17,6 +17,7 @@ import { choisirHote } from "./repartition.ts";
 import type { EvenementAgenda } from "../agenda_google.ts";
 import { creerCx, modifierCx, supprimerCx, type Connexion } from "./fournisseurs.ts";
 import { suiteEmails } from "./emails.ts";
+import { creerReunion, modifierReunion, supprimerReunion, zoomConfigure } from "../agenda_zoom.ts";
 import { suiteCrm } from "./crm.ts";
 
 export type Demande = {
@@ -39,10 +40,11 @@ export type Rdv = {
   reponses: unknown[]; suivi: Record<string, unknown>; jeton_gestion: string; decale_vers: string | null;
   connexion_id: string | null; externe_event_id: string | null; call_id: string | null; contact_id: string | null; lead_id: string | null;
   origine: string; created_at: string; uid_ics: string; sequence_ics: number; jeton_reservation: string | null;
+  visio_id: string | null; visio_url: string | null;
 };
 
 export const COLONNES_RDV =
-  "id, evenement_id, hote_id, debut, fin, statut, prenom, nom, email, telephone, fuseau_prospect, reponses, suivi, jeton_gestion, decale_vers, connexion_id, externe_event_id, call_id, contact_id, lead_id, origine, created_at, uid_ics, sequence_ics, jeton_reservation";
+  "id, evenement_id, hote_id, debut, fin, statut, prenom, nom, email, telephone, fuseau_prospect, reponses, suivi, jeton_gestion, decale_vers, connexion_id, externe_event_id, call_id, contact_id, lead_id, origine, created_at, uid_ics, sequence_ics, jeton_reservation, visio_id, visio_url";
 
 export class Refus extends Error {
   constructor(public code: "creneau_pris" | "creneau_invalide" | "aucun_hote" | "deja_annule" | "trop_tard" | "interne", message?: string) {
@@ -185,13 +187,14 @@ function evenementAgenda(ev: Evenement, rdv: Rdv): EvenementAgenda {
     `Rendez-vous « ${ev.nom} » pris via Al Baraka.`,
     rdv.telephone ? `Téléphone : ${rdv.telephone}` : null,
     `E-mail : ${rdv.email}`,
-    ev.lieu_type === "telephone" ? "Lieu : tu appelles le prospect à l'heure du rendez-vous." : ev.lieu_detail ? `Lieu : ${ev.lieu_detail}` : null,
+    ev.lieu_type === "telephone" ? "Lieu : tu appelles le prospect à l'heure du rendez-vous."
+      : rdv.visio_url ? `Visio Zoom : ${rdv.visio_url}` : ev.lieu_detail ? `Lieu : ${ev.lieu_detail}` : null,
   ].filter(Boolean);
   return {
     titre: (ev.titre_agenda ?? "{agenda} · {prospect}").replace("{agenda}", ev.nom).replace("{prospect}", qui),
     description: lignes.join("\n"),
     debut: new Date(rdv.debut), fin: new Date(rdv.fin),
-    lieu: ev.lieu_type === "telephone" ? rdv.telephone : ev.lieu_detail,
+    lieu: ev.lieu_type === "telephone" ? rdv.telephone : rdv.visio_url ?? ev.lieu_detail,
     rdvId: rdv.id,
   };
 }
@@ -230,6 +233,30 @@ async function suiteAgenda(db: SupabaseClient, quoi: Changement, rdv: Rdv, ev: E
   await journal(db, rdv.id, "agenda_ecrit", { fournisseur: cx.fournisseur });
 }
 
+/** Agenda en visio Zoom sans lien fixe : une réunion propre à chaque rendez-vous (comme Calendly). */
+const visioAuto = (ev: Evenement) => ev.lieu_type === "zoom" && !ev.lieu_detail;
+
+async function suiteVisio(db: SupabaseClient, quoi: Changement, rdv: Rdv, ev: Evenement, ancien?: Rdv) {
+  if (quoi === "annule") {
+    if (rdv.visio_id) {
+      await supprimerReunion(rdv.visio_id);
+      await journal(db, rdv.id, "visio_supprimee", {});
+    }
+    return;
+  }
+  if (!visioAuto(ev) || !zoomConfigure()) return;
+  const reunion = { sujet: `${ev.nom} · ${[rdv.prenom, rdv.nom].filter(Boolean).join(" ")}`, debut: new Date(rdv.debut), dureeMin: Math.round((Date.parse(rdv.fin) - Date.parse(rdv.debut)) / 60000) };
+  if (quoi === "decale" && ancien?.visio_id) {
+    await modifierReunion(ancien.visio_id, reunion); // même lien, nouvelle heure
+    rdv.visio_id = ancien.visio_id; rdv.visio_url = ancien.visio_url;
+  } else {
+    const z = await creerReunion(reunion);
+    rdv.visio_id = z.id; rdv.visio_url = z.lien;
+  }
+  await db.from("agenda_rdv").update({ visio_id: rdv.visio_id, visio_url: rdv.visio_url }).eq("id", rdv.id);
+  await journal(db, rdv.id, quoi === "decale" && ancien?.visio_id ? "visio_deplacee" : "visio_creee", {});
+}
+
 async function hoteDe(db: SupabaseClient, id: string): Promise<Hote | null> {
   const { data } = await db.from("agenda_hotes").select("hote_id, nom_affiche, email_reponse, fuseau, max_par_jour").eq("hote_id", id).maybeSingle();
   return data ? { ...(data as Omit<Hote, "priorite" | "horaire_id">), priorite: 2, horaire_id: null } : null;
@@ -242,6 +269,7 @@ export async function suites(
   // Décalé vers un autre hôte : l'ancien hôte reçoit une annulation, le nouveau un « nouveau rendez-vous ».
   const ancienHote = quoi === "decale" && ancien && ancien.hote_id !== rdv.hote_id ? await hoteDe(db, ancien.hote_id) : null;
   const toutes: [string, () => Promise<void>][] = [
+    ["visio", () => suiteVisio(db, quoi, rdv, ev, ancien)], // d'abord : le lien part dans l'agenda et les e-mails
     ["agenda", () => (opts.sansAgenda ? Promise.resolve() : suiteAgenda(db, quoi, rdv, ev, ancien))],
     ["crm", () => suiteCrm(db, quoi, rdv, ev, hote, ancien)],
     ["emails", async () => {
