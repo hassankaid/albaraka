@@ -28,7 +28,7 @@ type Props = {
   jeton?: string | null;
   prefill?: PrefillAgenda | null;
   /** Appelé avant la redirection (ou à la place, s'il n'y en a pas). */
-  onReserve?: (rdv: RdvPublic, redirection: string | null) => void;
+  onReserve?: (rdv: RdvPublic, redirection: string | null, evenement?: EvenementPublic | null) => void;
   /** Ne pas quitter la page après la réservation (le site vitrine affiche sa propre page merci). */
   sansRedirection?: boolean;
   /** Suivi pub déjà capté par la page (ajouté à celui de l'adresse). */
@@ -189,7 +189,7 @@ export default function ReservationAgenda({ cle, jeton, prefill, onReserve, deca
         action: "reserver", cle, jeton, debut: choisi, prenom: prenom.trim(), nom: nom.trim() || null, email: email.trim(),
         telephone: tel, fuseau, suivi: { ...Object.fromEntries(Object.entries(suivi ?? {}).filter(([, v]) => v)), ...suiviDeLaPage() }, site_web: piege || undefined,
       });
-      onReserve?.(r.rdv, r.redirection);
+      onReserve?.(r.rdv, r.redirection, ev);
       if (r.redirection && !sansRedirection) window.location.assign(r.redirection);
     } catch (e) {
       const code = (e as ErreurAgenda).code;

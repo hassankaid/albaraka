@@ -139,6 +139,11 @@ export const CALENDLY_D_ORIGINE: Record<string, string> = {
 };
 
 /** Lien permanent à partager (e-mails, Systeme.io, réseaux) : suit la bascule tout seul. */
+/** « Appel découverte Liberty » → « appel-decouverte-liberty » (format des clés d'agenda exigé par la base). */
+export function cleDepuisNom(nom: string): string {
+  return nom.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "");
+}
+
 export function lienPermanent(cle: string): string {
   return `https://plateforme.albarakaecosysteme.com/prendre-rdv/${cle}`;
 }

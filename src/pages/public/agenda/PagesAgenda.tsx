@@ -33,21 +33,45 @@ export function PageReservation() {
   const { cle = "" } = useParams();
   const [sp] = useSearchParams();
   const jeton = sp.get("jeton");
-  const [fait, setFait] = useState<RdvPublic | null>(null);
-  const fuseau = fuseauDuNavigateur();
-  if (fait) {
-    return (
-      <Cadre titre="Rendez-vous confirmé">
-        <p style={{ textAlign: "center", color: CREME_DOUX, lineHeight: 1.6 }}>
-          C'est noté pour le <b style={{ color: CREME }}>{formatJour(fait.debut, fuseau)} à {formatHeure(fait.debut, fuseau)}</b>.
-          Tu vas recevoir un e-mail de confirmation, avec le lien pour déplacer ou annuler.
-        </p>
-      </Cadre>
-    );
-  }
+  const [fait, setFait] = useState<{ rdv: RdvPublic; ev: EvenementPublic | null } | null>(null);
+  if (fait) return <Confirmation rdv={fait.rdv} ev={fait.ev} />;
   return (
     <Cadre titre="Prendre rendez-vous" large>
-      <ReservationAgenda cle={cle} jeton={jeton} onReserve={(r, redirection) => { if (!redirection) setFait(r); }} />
+      <ReservationAgenda cle={cle} jeton={jeton} onReserve={(r, redirection, ev) => { if (!redirection) setFait({ rdv: r, ev: ev ?? null }); }} />
+    </Cadre>
+  );
+}
+
+/** Confirmation sur place, pour un agenda sans page de confirmation dédiée (comme l'écran final de Calendly). */
+function Confirmation({ rdv, ev }: { rdv: RdvPublic; ev: EvenementPublic | null }) {
+  const fuseau = fuseauDuNavigateur();
+  const lieu = ev?.lieu_type === "telephone" ? "On t'appelle au numéro indiqué" : ev?.lieu_type === "zoom" ? "Visio Zoom : le lien est dans ton e-mail" : null;
+  const ligne = (libelle: string, valeur: string) => (
+    <div style={{ display: "flex", gap: 14, padding: "10px 0", borderTop: "1px solid rgba(201,160,78,0.18)" }}>
+      <span style={{ width: 70, flex: "none", color: CREME_DOUX, fontSize: 14 }}>{libelle}</span>
+      <span style={{ fontWeight: 600, fontSize: 15 }}>{valeur}</span>
+    </div>
+  );
+  return (
+    <Cadre titre="C'est confirmé !">
+      <div style={{ display: "flex", justifyContent: "center", margin: "-6px 0 20px" }}>
+        <div style={{ width: 64, height: 64, borderRadius: "50%", background: "rgba(201,160,78,0.16)", display: "grid", placeItems: "center" }}>
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke={OR} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+        </div>
+      </div>
+      <div style={{ background: "rgba(245,241,230,0.05)", border: "1px solid rgba(201,160,78,0.3)", borderRadius: 18, padding: "18px 20px 8px" }}>
+        {ev && <div style={{ fontSize: 13, color: OR, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 10 }}>{ev.nom}</div>}
+        {ligne("Quand", `${formatJour(rdv.debut, fuseau)} à ${formatHeure(rdv.debut, fuseau)}`)}
+        {ev && ligne("Durée", `${ev.duree_min} min`)}
+        {lieu && ligne("Où", lieu)}
+        {rdv.hote && ligne("Avec", rdv.hote)}
+      </div>
+      <p style={{ textAlign: "center", color: CREME_DOUX, lineHeight: 1.6, margin: "20px 0 0" }}>
+        Tu vas recevoir un e-mail de confirmation avec une invitation pour ton agenda.
+      </p>
+      <p style={{ textAlign: "center", marginTop: 16 }}>
+        <a href={`/rendez-vous/${rdv.jeton_gestion}`} style={{ color: OR, fontWeight: 600 }}>Déplacer ou annuler</a>
+      </p>
     </Cadre>
   );
 }

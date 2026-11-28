@@ -6,6 +6,8 @@
 // - Réglages (durée, pas, préavis, horizon, pauses, répartition, lieu, redirection).
 // - Hôtes : qui reçoit les rendez-vous, priorité, modèle d'horaires.
 // - Équipe : horaires et adresse de réponse de chaque hôte.
+// - Nouvel agenda (29/11) : créé fermé, réglages par défaut proches de ceux
+//   repris de Calendly ; son lien permanent /prendre-rdv/<clé> se copie d'un clic.
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
@@ -15,7 +17,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import HorairesEditeur from "@/components/agenda/HorairesEditeur";
-import { ExternalLink, Loader2, Plus, Trash2 } from "lucide-react";
+import { CALENDLY_D_ORIGINE, cleDepuisNom, lienPermanent } from "@/components/agenda/agendaApi";
+import { Copy, ExternalLink, Loader2, Plus, Trash2 } from "lucide-react";
 
 type Ev = {
   id: string; cle: string; nom: string; event_type: string; description: string | null; duree_min: number; pas_min: number;
@@ -47,6 +50,8 @@ export default function AdminAgendas() {
   const [hoteOuvert, setHoteOuvert] = useState<string | null>(null);
   const [apercus, setApercus] = useState<Record<string, string>>({});
   const [chargement, setChargement] = useState(true);
+  const [nouveau, setNouveau] = useState({ nom: "", duree: 30, lieu: "telephone" });
+  const [creation, setCreation] = useState(false);
 
   const charger = useCallback(async () => {
     const [e, h, l, ho, m] = await Promise.all([
@@ -77,19 +82,53 @@ export default function AdminAgendas() {
   }
 
   async function basculer(ev: Ev, actif: boolean) {
+    const calendly = !!CALENDLY_D_ORIGINE[ev.cle];
     const msg = actif
-      ? `Ouvrir « ${ev.nom} » ? Les pages qui affichent son agenda Calendly afficheront l'agenda interne, immédiatement.`
-      : `Fermer « ${ev.nom} » ? Les pages reviennent à Calendly. Les rendez-vous déjà pris restent valables.`;
+      ? calendly
+        ? `Ouvrir « ${ev.nom} » ? Les pages qui affichent son agenda Calendly afficheront l'agenda interne, immédiatement.`
+        : `Ouvrir « ${ev.nom} » ? Son lien de réservation devient actif immédiatement.`
+      : calendly
+        ? `Fermer « ${ev.nom} » ? Les pages reviennent à Calendly. Les rendez-vous déjà pris restent valables.`
+        : `Fermer « ${ev.nom} » ? Son lien affichera « agenda indisponible ». Les rendez-vous déjà pris restent valables.`;
     if (!window.confirm(msg)) return;
     if (await maj("agenda_evenements", { actif }, { id: ev.id })) toast({ title: actif ? "Agenda ouvert" : "Agenda fermé" });
   }
 
   async function enregistrerEv(ev: Ev) {
+    if (ev.horizon_min < 60) return toast({ title: "Horizon trop court", description: "Mets au moins une heure (0,05 jour).", variant: "destructive" });
     if (await maj("agenda_evenements", {
       nom: ev.nom, description: ev.description || null, duree_min: ev.duree_min, pas_min: ev.pas_min, preavis_min: ev.preavis_min,
       horizon_min: ev.horizon_min, pause_avant_min: ev.pause_avant_min, pause_apres_min: ev.pause_apres_min, repartition: ev.repartition,
       lieu_type: ev.lieu_type, lieu_detail: ev.lieu_detail || null, question_telephone: ev.question_telephone, redirection_url: ev.redirection_url || null,
     }, { id: ev.id })) toast({ title: "Réglages enregistrés" });
+  }
+
+  async function creerAgenda() {
+    const nom = nouveau.nom.trim();
+    if (nom.length < 3) return toast({ title: "Donne un nom à l'agenda (3 caractères au moins).", variant: "destructive" });
+    const base = cleDepuisNom(nom) || "agenda";
+    let cle = base;
+    for (let i = 2; evs.some((e) => e.cle === cle); i++) cle = `${base}-${i}`;
+    setCreation(true);
+    const { data, error } = await tbl("agenda_evenements").insert({
+      cle, nom, event_type: nom, duree_min: nouveau.duree, pas_min: 15, preavis_min: 180, horizon_min: 7 * 1440,
+      lieu_type: nouveau.lieu, actif: false,
+    } as never).select("id").single();
+    setCreation(false);
+    if (error) return toast({ title: "Agenda non créé", description: error.message, variant: "destructive" });
+    toast({ title: "Agenda créé (fermé)", description: "Ajoute ses hôtes, vérifie les réglages, puis ouvre-le." });
+    setNouveau({ nom: "", duree: 30, lieu: "telephone" });
+    await charger();
+    setOuvert((data as { id: string }).id);
+  }
+
+  async function copier(texte: string) {
+    try {
+      await navigator.clipboard.writeText(texte);
+      toast({ title: "Lien copié", description: texte });
+    } catch {
+      window.prompt("Copie le lien :", texte);
+    }
   }
 
   async function ajouterHote(ev: Ev, hoteId: string) {
@@ -134,14 +173,50 @@ export default function AdminAgendas() {
     </label>
   );
 
+  // Préavis et horizon : stockés en minutes, saisis en heures / jours.
+  const champConverti = (ev: Ev, k: "preavis_min" | "horizon_min", label: string, unite: number, aide: string) => (
+    <label className="space-y-1 text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <Input type="number" min={0} step="any" value={Math.round(((ev[k] as number) / unite) * 100) / 100}
+        onChange={(e) => setEvs((xs) => xs.map((x) => (x.id === ev.id ? { ...x, [k]: Math.round(Number(e.target.value) * unite) } : x)))} />
+      <span className="block text-xs text-muted-foreground">{aide}</span>
+    </label>
+  );
+
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-6">
       <div>
         <h1 className="text-2xl font-semibold">Agendas</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Moteur de rendez-vous interne. Un agenda <b>ouvert</b> remplace son équivalent Calendly sur toutes les pages, immédiatement ; <b>fermé</b>, Calendly reprend.
+          Chaque agenda a un lien permanent à partager (e-mails, réseaux, Systeme.io) : il mène à Calendly tant que l'agenda est fermé, à notre page dès qu'il est ouvert.
         </p>
       </div>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Nouvel agenda</CardTitle>
+          <CardDescription>Créé fermé : ajoute ses hôtes, vérifie les réglages, puis ouvre-le. Les closers gèrent leurs disponibilités dans « Mon agenda ».</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-end gap-3">
+          <label className="min-w-[220px] flex-1 space-y-1 text-sm">
+            <span className="text-muted-foreground">Nom affiché au prospect</span>
+            <Input value={nouveau.nom} placeholder="Ex. Appel découverte" onChange={(e) => setNouveau((n) => ({ ...n, nom: e.target.value }))} />
+          </label>
+          <label className="w-28 space-y-1 text-sm">
+            <span className="text-muted-foreground">Durée (min)</span>
+            <Input type="number" min={5} max={480} value={nouveau.duree} onChange={(e) => setNouveau((n) => ({ ...n, duree: Number(e.target.value) }))} />
+          </label>
+          <label className="space-y-1 text-sm">
+            <span className="text-muted-foreground">Lieu</span>
+            <select className="h-10 rounded-md border bg-background px-2" value={nouveau.lieu} onChange={(e) => setNouveau((n) => ({ ...n, lieu: e.target.value }))}>
+              <option value="telephone">Téléphone (on appelle le prospect)</option>
+              <option value="zoom">Zoom (une réunion par rendez-vous)</option>
+            </select>
+          </label>
+          <Button onClick={creerAgenda} disabled={creation}>{creation ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Plus className="mr-1 h-4 w-4" />} Créer l'agenda</Button>
+        </CardContent>
+      </Card>
 
       {evs.map((ev) => {
         const lesHotes = liens.filter((l) => l.evenement_id === ev.id);
@@ -157,12 +232,20 @@ export default function AdminAgendas() {
                   </CardDescription>
                 </div>
                 <div className="flex items-center gap-3">
-                  {ev.actif ? <Badge className="bg-emerald-600">Ouvert</Badge> : <Badge variant="secondary">Fermé (Calendly)</Badge>}
+                  {ev.actif ? <Badge className="bg-emerald-600">Ouvert</Badge> : <Badge variant="secondary">{CALENDLY_D_ORIGINE[ev.cle] ? "Fermé (Calendly)" : "Fermé"}</Badge>}
                   <Switch checked={ev.actif} onCheckedChange={(v) => basculer(ev, v)} />
                 </div>
               </div>
             </CardHeader>
             <CardContent className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/40 px-3 py-2 text-sm">
+                <span className="text-muted-foreground">Lien à partager :</span>
+                <code className="truncate text-xs">{lienPermanent(ev.cle)}</code>
+                <Button size="sm" variant="outline" className="ml-auto h-7" onClick={() => copier(lienPermanent(ev.cle))}>
+                  <Copy className="mr-1 h-3.5 w-3.5" /> Copier
+                </Button>
+              </div>
+              {ev.acces === "jeton" && <p className="text-xs text-muted-foreground">Agenda réservé aux paiements : le lien de chaque élève est envoyé automatiquement après son paiement.</p>}
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={() => setOuvert(ouvert === ev.id ? null : ev.id)}>{ouvert === ev.id ? "Masquer les réglages" : "Réglages et hôtes"}</Button>
                 <Button size="sm" variant="outline" onClick={() => voirApercu(ev)}>Aperçu des créneaux</Button>
@@ -176,8 +259,8 @@ export default function AdminAgendas() {
                     {champ(ev, "nom", "Nom affiché", "text")}
                     {champ(ev, "duree_min", "Durée (min)")}
                     {champ(ev, "pas_min", "Créneaux toutes les (min)")}
-                    {champ(ev, "preavis_min", "Préavis (min)", "number", "180 = pas de rendez-vous dans les 3 h")}
-                    {champ(ev, "horizon_min", "Horizon (min)", "number", "1440 = jusqu'à demain inclus")}
+                    {champConverti(ev, "preavis_min", "Préavis (heures)", 60, "Pas de rendez-vous dans les X prochaines heures (0 = immédiat)")}
+                    {champConverti(ev, "horizon_min", "Horizon (jours)", 1440, "Jusqu'où les prospects voient des créneaux (1 = 24 h glissantes)")}
                     {champ(ev, "pause_avant_min", "Pause avant (min)")}
                     {champ(ev, "pause_apres_min", "Pause après (min)")}
                     <label className="space-y-1 text-sm">
@@ -196,9 +279,9 @@ export default function AdminAgendas() {
                         <option value="autre">Autre</option>
                       </select>
                     </label>
-                    {champ(ev, "lieu_detail", "Lien de visio / détail du lieu", "text")}
+                    {champ(ev, "lieu_detail", "Lien de visio / détail du lieu", "text", "Zoom laissé vide = une réunion Zoom créée pour chaque rendez-vous")}
                     {champ(ev, "question_telephone", "Libellé du téléphone", "text")}
-                    {champ(ev, "redirection_url", "Page après réservation", "text")}
+                    {champ(ev, "redirection_url", "Page après réservation", "text", "Vide = page de confirmation Al Baraka")}
                   </div>
                   <label className="block space-y-1 text-sm">
                     <span className="text-muted-foreground">Description (affichée au prospect)</span>
