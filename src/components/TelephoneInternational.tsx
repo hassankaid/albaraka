@@ -102,7 +102,7 @@ function SelectPays({ value, onChange, options, disabled, readOnly }: SelectProp
         <div className="tel-liste">
           <div className="tel-recherche">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-            <input ref={recherche} autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={clavier} placeholder="Rechercher un pays ou un indicatif" aria-label="Rechercher un pays" />
+            <input ref={recherche} autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={clavier} placeholder="Pays ou indicatif (+33…)" aria-label="Rechercher un pays" />
           </div>
           <div ref={liste} className="tel-options" role="listbox">
             {resultats.fav.map((p, i) => ligne(p, i))}
@@ -125,9 +125,11 @@ type Props = {
   id?: string;
   /** Bordure rouge (numéro refusé à la validation). */
   erreur?: boolean;
+  /** Formulaires sans intitulé au-dessus des champs : nommer le champ dans l'indication. */
+  libelle?: string;
 };
 
-export default function TelephoneInternational({ value, onChange, pays, defaultCountry = "FR", id, erreur }: Props) {
+export default function TelephoneInternational({ value, onChange, pays, defaultCountry = "FR", id, erreur, libelle }: Props) {
   const [courant, setCourant] = useState<Country | undefined>(defaultCountry);
   const exemple = useMemo(() => {
     try { return courant ? getExampleNumber(courant, examples)?.formatNational() ?? "" : ""; } catch { return ""; }
@@ -164,7 +166,7 @@ export default function TelephoneInternational({ value, onChange, pays, defaultC
         onCountryChange={setCourant}
         countrySelectComponent={SelectPays}
         inputComponent={Champ}
-        placeholder={exemple ? `Ex : ${exemple}` : "Numéro de téléphone"}
+        placeholder={libelle ? (exemple ? `${libelle} : ${exemple}` : libelle) : exemple ? `Ex : ${exemple}` : "Numéro de téléphone"}
         numberInputProps={{ id, autoComplete: "tel-national" }}
       />
     </div>
@@ -176,10 +178,10 @@ const CSS = `
 .tel-int .PhoneInput{display:flex;align-items:stretch;gap:0;height:52px;width:100%;padding:0;background:#fff;border:1.5px solid #ECE4D6;border-radius:12px;box-shadow:none;transition:border-color .15s,box-shadow .15s}
 .tel-int .PhoneInput:focus-within{border-color:#C9A04E;box-shadow:0 0 0 3px rgba(201,160,78,.2)}
 .tel-int--erreur .PhoneInput{border-color:#D93025}
-.tel-int input.PhoneInputInput{flex:1;min-width:0;height:100%;padding:0 14px;border:none;outline:none;box-shadow:none;background:transparent!important;color:#1A1206!important;font-size:16px;letter-spacing:.03em;font-family:inherit;font-variant-numeric:tabular-nums}
-.tel-int input.PhoneInputInput::placeholder{color:rgba(26,18,6,.38);letter-spacing:.02em}
+.tel-int input.PhoneInputInput{flex:1;min-width:0;height:100%;padding:0 10px 0 12px;border:none;outline:none;box-shadow:none;background:transparent!important;color:#1A1206!important;font-size:16px;letter-spacing:.02em;font-family:inherit;font-variant-numeric:tabular-nums}
+.tel-int input.PhoneInputInput::placeholder{color:rgba(26,18,6,.38);letter-spacing:0}
 .tel-select{display:flex}
-.tel-pays{display:flex;align-items:center;gap:8px;height:100%;padding:0 12px 0 14px;border:none;border-right:1.5px solid #ECE4D6;border-radius:11px 0 0 11px;background:transparent;color:#1A1206;font-size:15px;font-weight:600;font-family:inherit;cursor:pointer}
+.tel-pays{display:flex;align-items:center;gap:7px;height:100%;padding:0 10px 0 12px;border:none;border-right:1.5px solid #ECE4D6;border-radius:11px 0 0 11px;background:transparent;color:#1A1206;font-size:15px;font-weight:600;font-family:inherit;cursor:pointer}
 .tel-pays:hover,.tel-pays[aria-expanded=true]{background:#FAF6EE}
 .tel-pays svg{color:rgba(26,18,6,.5)}
 .tel-drapeau{display:inline-flex;flex:none;width:24px;height:16px;border-radius:3px;overflow:hidden;box-shadow:0 0 0 1px rgba(26,18,6,.1)}

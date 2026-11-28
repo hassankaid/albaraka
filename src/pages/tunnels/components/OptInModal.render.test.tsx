@@ -22,7 +22,7 @@ function remplir(telephone: string) {
   );
   fireEvent.change(screen.getByPlaceholderText("Prénom"), { target: { value: "Sara" } });
   fireEvent.change(screen.getByPlaceholderText("Email"), { target: { value: "sara@example.com" } });
-  fireEvent.change(screen.getByPlaceholderText("Numéro de téléphone"), { target: { value: telephone } });
+  fireEvent.change(screen.getByPlaceholderText(/^Tél\./), { target: { value: telephone } });
   const bouton = screen.getAllByRole("button").find((b) => b.getAttribute("type") === "submit")!;
   fireEvent.click(bouton);
 }
@@ -32,10 +32,10 @@ describe("formulaire d'inscription : zone ciblée seulement", () => {
 
   it("ne propose que la France, la Belgique, la Suisse et le Luxembourg", () => {
     remplir("");
-    const options = [...document.querySelectorAll("select.PhoneInputCountrySelect option")]
-      .map((o) => (o as HTMLOptionElement).value)
-      .filter(Boolean);
-    expect(options.sort()).toEqual(["BE", "CH", "FR", "LU"]);
+    fireEvent.click(screen.getByRole("button", { name: /Pays :/ }));
+    const options = screen.getAllByRole("option").map((o) => o.textContent?.normalize("NFC") ?? "");
+    expect(options).toHaveLength(4);
+    for (const p of ["France", "Belgique", "Suisse", "Luxembourg"]) expect(options.some((o) => o.includes(p))).toBe(true);
   });
 
   it("refuse un numéro algérien tapé à la main, sans rien envoyer", async () => {
