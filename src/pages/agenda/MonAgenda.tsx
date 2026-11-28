@@ -98,17 +98,18 @@ export default function MonAgenda() {
 
   useEffect(() => { charger(); }, [charger]);
 
-  async function connecter() {
-    setOccupe("connecter");
+  async function connecter(fournisseur: "google" | "microsoft" = "google") {
+    setOccupe(`connecter:${fournisseur}`);
     try {
-      const { url } = await appeler({ action: "demarrer", fournisseur: "google" });
+      const { url } = await appeler({ action: "demarrer", fournisseur });
       window.location.href = url;
     } catch (e) {
       setOccupe(null);
       const m = (e as Error).message;
       toast({
         title: "Impossible de démarrer la connexion",
-        description: m === "pas_hote" ? "Ton compte ne reçoit pas de rendez-vous." : m,
+        description: m === "pas_hote" ? "Ton compte ne reçoit pas de rendez-vous."
+          : m === "fournisseur_indisponible" ? "La connexion Outlook / Hotmail ouvre très bientôt." : m,
         variant: "destructive",
       });
     }
@@ -208,7 +209,7 @@ export default function MonAgenda() {
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {c.statut !== "ok" && (
-                      <Button size="sm" onClick={connecter} disabled={!!occupe}>Reconnecter</Button>
+                      <Button size="sm" onClick={() => connecter(c.fournisseur)} disabled={!!occupe}>Reconnecter</Button>
                     )}
                     <Button size="sm" variant="outline" onClick={() => action("tester", c)} disabled={!!occupe}>
                       {occupe === `tester:${c.id}` ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <CalendarCheck className="mr-1 h-4 w-4" />}
@@ -240,16 +241,19 @@ export default function MonAgenda() {
             <CardHeader className="pb-3">
               <CardTitle className="text-base">{connexions.length ? "Ajouter un autre compte" : "Connecter mon agenda"}</CardTitle>
               <CardDescription>
-                Google te demandera l'autorisation. Si un écran « Google n'a pas validé cette application » s'affiche, clique
-                sur « Paramètres avancés » puis « Accéder à Al Baraka » : c'est notre propre application, en cours de validation.
+                Google ou Microsoft te demandera l'autorisation. Si Google affiche « Google n'a pas validé cette application »,
+                clique sur « Paramètres avancés » puis « Accéder à Al Baraka » : c'est notre propre application, en cours de validation.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-wrap gap-2">
-              <Button onClick={connecter} disabled={!!occupe}>
-                {occupe === "connecter" && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
+              <Button onClick={() => connecter("google")} disabled={!!occupe}>
+                {occupe === "connecter:google" && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
                 Connecter Google Agenda
               </Button>
-              <Button variant="outline" disabled title="Bientôt disponible">Connecter Outlook / Hotmail</Button>
+              <Button variant="outline" onClick={() => connecter("microsoft")} disabled={!!occupe}>
+                {occupe === "connecter:microsoft" && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
+                Connecter Outlook / Hotmail
+              </Button>
             </CardContent>
           </Card>
         </>

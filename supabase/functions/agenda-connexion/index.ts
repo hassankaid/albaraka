@@ -8,7 +8,9 @@
 //
 //   POST { action: "demarrer", fournisseur: "google" }      (session de l'hôte)
 //        → { url } : la page redirige vers Google.
+//   POST { action: "demarrer", fournisseur: "microsoft" }   (Outlook / Hotmail, dès que l'appli Microsoft est configurée)
 //   GET  /google/retour?code&state                          (Google → Vercel → ici)
+//   GET  /microsoft/retour?code&state                       (Microsoft → Vercel → ici)
 //        → enregistre la connexion puis renvoie vers /agenda de la plateforme.
 //   POST { action: "tester", connexion_id }                 (session)
 //        → lit les créneaux occupés des 7 prochains jours (preuve que ça marche).
@@ -23,9 +25,10 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
-  aleatoire, defiPkce, echangerCode, emailDuJeton, ErreurGoogle, jetonAcces, listerCalendriers, occupations,
-  PORTEES_GOOGLE_OBLIGATOIRES, revoquer, urlAutorisation,
+  aleatoire, defiPkce, echangerCode, emailDuJeton, ErreurGoogle, PORTEES_GOOGLE_OBLIGATOIRES, revoquer, urlAutorisation,
 } from "../_shared/agenda_google.ts";
+import { echangerCodeMicrosoft, emailMicrosoft, ErreurMicrosoft, microsoftConfigure, urlAutorisationMicrosoft } from "../_shared/agenda_microsoft.ts";
+import { acces, aReconnecter, listerCalendriersCx, occupationsCx, type Connexion } from "../_shared/agenda/fournisseurs.ts";
 
 const PAGE = "https://plateforme.albarakaecosysteme.com/agenda";
 const cors = {
@@ -69,13 +72,13 @@ async function assurerHote(db: SupabaseClient, p: { id: string; email: string; r
 
 async function connexionAutorisee(db: SupabaseClient, p: { id: string; role: string }, id: unknown) {
   if (typeof id !== "string") return null;
-  const { data } = await db.from("agenda_connexions").select("id, hote_id, fournisseur, compte_email").eq("id", id).maybeSingle();
+  const { data } = await db.from("agenda_connexions").select("id, hote_id, fournisseur, compte_email, agenda_ecriture").eq("id", id).maybeSingle();
   if (!data || (data.hote_id !== p.id && p.role !== "ceo")) return null;
   return data;
 }
 
-async function enregistrerCalendriers(db: SupabaseClient, connexionId: string, acces: string) {
-  const cals = await listerCalendriers(acces);
+async function enregistrerCalendriers(db: SupabaseClient, connexionId: string, fournisseur: Connexion["fournisseur"], jeton: string) {
+  const cals = await listerCalendriersCx(fournisseur, jeton);
   const { data: existants } = await db.from("agenda_connexion_calendriers").select("calendrier_id, bloque").eq("connexion_id", connexionId);
   const avant = new Map((existants ?? []).map((c) => [c.calendrier_id as string, c.bloque as boolean]));
   // Par défaut seul l'agenda principal bloque, comme sur Calendly ; un choix déjà fait est gardé.
@@ -87,66 +90,60 @@ async function enregistrerCalendriers(db: SupabaseClient, connexionId: string, a
   return cals.length;
 }
 
-async function accesConnexion(db: SupabaseClient, connexionId: string) {
-  const { data: rt } = await db.rpc("agenda_connexion_jeton", { p_connexion_id: connexionId });
-  if (!rt) throw new ErreurGoogle(401, "invalid_grant", "Aucun jeton enregistré pour cette connexion");
-  try {
-    return await jetonAcces(rt as string);
-  } catch (e) {
-    if (e instanceof ErreurGoogle && e.aReconnecter) {
-      await db.from("agenda_connexions").update({ statut: "erreur", derniere_erreur: "Accès retiré ou expiré : reconnecter l'agenda", erreur_depuis: new Date().toISOString() })
-        .eq("id", connexionId).is("erreur_depuis", null);
-      await db.from("agenda_connexions").update({ statut: "erreur", derniere_erreur: "Accès retiré ou expiré : reconnecter l'agenda" }).eq("id", connexionId);
-    }
-    throw e;
-  }
-}
-
-// ── Retour de Google ────────────────────────────────────────────────────
-async function retourGoogle(url: URL) {
+// ── Retour de Google ou de Microsoft ───────────────────────────────────
+async function retour(url: URL, fournisseur: "google" | "microsoft") {
   const db = admin();
   const etat = url.searchParams.get("state") ?? "";
   const code = url.searchParams.get("code");
   if (!etat) return versPage({ connexion: "erreur", detail: "etat_absent" });
   const { data: e } = await db.from("agenda_oauth_etats").select("*").eq("etat", etat).maybeSingle();
   if (e) await db.from("agenda_oauth_etats").delete().eq("etat", etat); // usage unique
-  if (!e || new Date(e.expire_le) < new Date()) return versPage({ connexion: "erreur", detail: "lien_expire" });
+  if (!e || new Date(e.expire_le) < new Date() || e.fournisseur !== fournisseur) return versPage({ connexion: "erreur", detail: "lien_expire" });
   if (url.searchParams.get("error")) return versPage({ connexion: "refus" });
   if (!code) return versPage({ connexion: "erreur", detail: "code_absent" });
 
   try {
-    const t = await echangerCode(code, e.verificateur);
-    const accordees = (t.scope ?? "").split(" ");
-    const manquantes = PORTEES_GOOGLE_OBLIGATOIRES.filter((p) => !accordees.includes(p));
-    if (manquantes.length) {
-      await journal(db, null, "connexion_portees_manquantes", { hote_id: e.hote_id, manquantes });
-      return versPage({ connexion: "portees", detail: String(manquantes.length) });
+    let email: string | null, rt: string | undefined, jeton: string, portees: string[];
+    if (fournisseur === "google") {
+      const t = await echangerCode(code, e.verificateur);
+      portees = (t.scope ?? "").split(" ");
+      const manquantes = PORTEES_GOOGLE_OBLIGATOIRES.filter((p) => !portees.includes(p));
+      if (manquantes.length) {
+        await journal(db, null, "connexion_portees_manquantes", { hote_id: e.hote_id, manquantes });
+        return versPage({ connexion: "portees", detail: String(manquantes.length) });
+      }
+      email = emailDuJeton(t.id_token); rt = t.refresh_token; jeton = t.access_token;
+    } else {
+      const t = await echangerCodeMicrosoft(code, e.verificateur);
+      portees = (t.scope ?? "").split(" ");
+      if (!portees.some((p) => /Calendars\.ReadWrite$/i.test(p))) return versPage({ connexion: "portees", detail: "1" });
+      email = emailMicrosoft(t.id_token); rt = t.refresh_token; jeton = t.access_token;
     }
-    if (!t.refresh_token) return versPage({ connexion: "erreur", detail: "sans_jeton" });
-    const email = emailDuJeton(t.id_token);
+    if (!rt) return versPage({ connexion: "erreur", detail: "sans_jeton" });
     if (!email) return versPage({ connexion: "erreur", detail: "sans_email" });
 
     const { data: cx, error } = await db.from("agenda_connexions")
-      .upsert({ hote_id: e.hote_id, fournisseur: "google", compte_email: email, portees: accordees, statut: "ok", derniere_erreur: null, erreur_depuis: null },
+      .upsert({ hote_id: e.hote_id, fournisseur, compte_email: email, portees, statut: "ok", derniere_erreur: null, erreur_depuis: null },
         { onConflict: "hote_id,fournisseur,compte_email" })
       .select("id").single();
     if (error || !cx) throw new Error(error?.message ?? "connexion non enregistrée");
-    const { error: ev } = await db.rpc("agenda_connexion_enregistrer_jeton", { p_connexion_id: cx.id, p_jeton: t.refresh_token });
+    const { error: ev } = await db.rpc("agenda_connexion_enregistrer_jeton", { p_connexion_id: cx.id, p_jeton: rt });
     if (ev) throw new Error(ev.message);
-    const n = await enregistrerCalendriers(db, cx.id, t.access_token);
-    await journal(db, cx.id, "connexion_ok", { fournisseur: "google", calendriers: n });
+    const n = await enregistrerCalendriers(db, cx.id, fournisseur, jeton);
+    await journal(db, cx.id, "connexion_ok", { fournisseur, calendriers: n });
     return versPage({ connexion: "ok", compte: email });
   } catch (err) {
-    console.error("[agenda-connexion] retour Google :", err);
-    await journal(db, null, "connexion_erreur", { hote_id: e.hote_id, message: String((err as Error)?.message ?? err) });
-    return versPage({ connexion: "erreur", detail: "google" });
+    console.error(`[agenda-connexion] retour ${fournisseur} :`, err);
+    await journal(db, null, "connexion_erreur", { hote_id: e.hote_id, fournisseur, message: String((err as Error)?.message ?? err) });
+    return versPage({ connexion: "erreur", detail: fournisseur });
   }
 }
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   const url = new URL(req.url);
-  if (req.method === "GET" && url.pathname.endsWith("/google/retour")) return retourGoogle(url);
+  if (req.method === "GET" && url.pathname.endsWith("/google/retour")) return retour(url, "google");
+  if (req.method === "GET" && url.pathname.endsWith("/microsoft/retour")) return retour(url, "microsoft");
   if (req.method !== "POST") return json({ error: "methode" }, 405);
 
   const db = admin();
@@ -157,28 +154,30 @@ serve(async (req) => {
   try {
     switch (body?.action) {
       case "demarrer": {
-        if (body.fournisseur !== "google") return json({ error: "fournisseur_indisponible" }, 400);
+        const f = body.fournisseur;
+        if (f !== "google" && f !== "microsoft") return json({ error: "fournisseur_indisponible" }, 400);
+        if (f === "microsoft" && !microsoftConfigure()) return json({ error: "fournisseur_indisponible" }, 400);
         if (!(await assurerHote(db, p))) return json({ error: "pas_hote" }, 403);
         const etat = aleatoire(32), verificateur = aleatoire(48);
         await db.from("agenda_oauth_etats").delete().lt("expire_le", new Date().toISOString());
-        const { error } = await db.from("agenda_oauth_etats").insert({ etat, hote_id: p.id, fournisseur: "google", verificateur });
+        const { error } = await db.from("agenda_oauth_etats").insert({ etat, hote_id: p.id, fournisseur: f, verificateur });
         if (error) throw new Error(error.message);
-        return json({ url: urlAutorisation(etat, await defiPkce(verificateur), p.email || null) });
+        const defi = await defiPkce(verificateur);
+        return json({ url: f === "google" ? urlAutorisation(etat, defi, p.email || null) : urlAutorisationMicrosoft(etat, defi, p.email || null) });
       }
       case "tester": {
         const c = await connexionAutorisee(db, p, body.connexion_id);
         if (!c) return json({ error: "introuvable" }, 404);
-        const acces = await accesConnexion(db, c.id);
         const { data: cals } = await db.from("agenda_connexion_calendriers").select("calendrier_id").eq("connexion_id", c.id).eq("bloque", true);
         const debut = new Date(), fin = new Date(Date.now() + 7 * 86_400_000);
-        const occ = await occupations(acces, (cals ?? []).map((x) => x.calendrier_id as string), debut, fin);
+        const occ = await occupationsCx(db, c as Connexion, (cals ?? []).map((x) => x.calendrier_id as string), debut, fin);
         await db.from("agenda_connexions").update({ derniere_lecture: new Date().toISOString(), statut: "ok", derniere_erreur: null, erreur_depuis: null }).eq("id", c.id);
         return json({ ok: true, agendas_lus: (cals ?? []).length, creneaux_occupes_7j: occ.length });
       }
       case "rafraichir_calendriers": {
         const c = await connexionAutorisee(db, p, body.connexion_id);
         if (!c) return json({ error: "introuvable" }, 404);
-        const n = await enregistrerCalendriers(db, c.id, await accesConnexion(db, c.id));
+        const n = await enregistrerCalendriers(db, c.id, c.fournisseur as Connexion["fournisseur"], await acces(db, c as Connexion));
         return json({ ok: true, calendriers: n });
       }
       case "deconnecter": {
@@ -195,7 +194,7 @@ serve(async (req) => {
     }
   } catch (err) {
     console.error("[agenda-connexion]", body?.action, err);
-    if (err instanceof ErreurGoogle) return json({ error: err.aReconnecter ? "a_reconnecter" : "google", message: err.message }, 502);
+    if (err instanceof ErreurGoogle || err instanceof ErreurMicrosoft) return json({ error: aReconnecter(err) ? "a_reconnecter" : "fournisseur", message: err.message }, 502);
     return json({ error: "interne" }, 500);
   }
 });

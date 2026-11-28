@@ -14,7 +14,8 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { candidats, disponibilites, type Evenement, type Hote, type OptionsDispo } from "./disponibilites.ts";
 import { choisirHote } from "./repartition.ts";
-import { creerEvenement, jetonAcces, modifierEvenement, supprimerEvenement, type EvenementAgenda } from "../agenda_google.ts";
+import type { EvenementAgenda } from "../agenda_google.ts";
+import { creerCx, modifierCx, supprimerCx, type Connexion } from "./fournisseurs.ts";
 import { suiteEmails } from "./emails.ts";
 import { suiteCrm } from "./crm.ts";
 
@@ -164,20 +165,16 @@ function evenementAgenda(ev: Evenement, rdv: Rdv): EvenementAgenda {
   };
 }
 
-async function accesGoogle(db: SupabaseClient, connexionId: string) {
-  const { data: rt } = await db.rpc("agenda_connexion_jeton", { p_connexion_id: connexionId });
-  if (!rt) throw new Error("jeton absent");
-  return jetonAcces(rt as string);
-}
+const COLS_CX = "id, fournisseur, agenda_ecriture, statut";
 
-/** Répercute le changement dans l'agenda perso de l'hôte (Google). */
+/** Répercute le changement dans l'agenda perso de l'hôte (Google ou Microsoft). */
 async function suiteAgenda(db: SupabaseClient, quoi: Changement, rdv: Rdv, ev: Evenement, ancien?: Rdv) {
   // Supprimer l'événement de l'ancien rendez-vous (annulation, ou décalage vers un autre hôte).
   const aRetirer = quoi === "annule" ? rdv : ancien && ancien.hote_id !== rdv.hote_id ? ancien : null;
   if (aRetirer?.connexion_id && aRetirer.externe_event_id) {
-    const { data: cx } = await db.from("agenda_connexions").select("id, agenda_ecriture").eq("id", aRetirer.connexion_id).maybeSingle();
+    const { data: cx } = await db.from("agenda_connexions").select(COLS_CX).eq("id", aRetirer.connexion_id).maybeSingle();
     if (cx) {
-      await supprimerEvenement(await accesGoogle(db, cx.id), cx.agenda_ecriture as string, aRetirer.externe_event_id);
+      await supprimerCx(db, cx as Connexion, aRetirer.externe_event_id);
       await journal(db, aRetirer.id, "agenda_supprime", {});
     }
   }
@@ -185,21 +182,21 @@ async function suiteAgenda(db: SupabaseClient, quoi: Changement, rdv: Rdv, ev: E
 
   // Même hôte et événement existant : on le déplace (il garde son identifiant).
   if (ancien && ancien.hote_id === rdv.hote_id && ancien.connexion_id && ancien.externe_event_id) {
-    const { data: cx } = await db.from("agenda_connexions").select("id, agenda_ecriture, statut").eq("id", ancien.connexion_id).maybeSingle();
+    const { data: cx } = await db.from("agenda_connexions").select(COLS_CX).eq("id", ancien.connexion_id).maybeSingle();
     if (cx && cx.statut === "ok") {
-      await modifierEvenement(await accesGoogle(db, cx.id), cx.agenda_ecriture as string, ancien.externe_event_id, evenementAgenda(ev, rdv));
+      await modifierCx(db, cx as Connexion, ancien.externe_event_id, evenementAgenda(ev, rdv));
       await db.from("agenda_rdv").update({ connexion_id: cx.id, externe_event_id: ancien.externe_event_id }).eq("id", rdv.id);
       await journal(db, rdv.id, "agenda_deplace", {});
       return;
     }
   }
 
-  const { data: cx } = await db.from("agenda_connexions").select("id, agenda_ecriture")
-    .eq("hote_id", rdv.hote_id).eq("fournisseur", "google").eq("statut", "ok").order("created_at").limit(1).maybeSingle();
+  const { data: cx } = await db.from("agenda_connexions").select(COLS_CX)
+    .eq("hote_id", rdv.hote_id).eq("statut", "ok").order("created_at").limit(1).maybeSingle();
   if (!cx) return; // pas d'agenda connecté : l'hôte a l'e-mail (avec .ics) et sa liste dans la plateforme
-  const id = await creerEvenement(await accesGoogle(db, cx.id), cx.agenda_ecriture as string, evenementAgenda(ev, rdv));
+  const id = await creerCx(db, cx as Connexion, evenementAgenda(ev, rdv));
   await db.from("agenda_rdv").update({ connexion_id: cx.id, externe_event_id: id }).eq("id", rdv.id);
-  await journal(db, rdv.id, "agenda_ecrit", {});
+  await journal(db, rdv.id, "agenda_ecrit", { fournisseur: cx.fournisseur });
 }
 
 async function hoteDe(db: SupabaseClient, id: string): Promise<Hote | null> {

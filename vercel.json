@@ -78,6 +78,10 @@
       "destination": "https://ktvszjzryabjgxyobtyc.supabase.co/functions/v1/agenda-connexion/google/retour"
     },
     {
+      "source": "/agenda/microsoft/retour",
+      "destination": "https://ktvszjzryabjgxyobtyc.supabase.co/functions/v1/agenda-connexion/microsoft/retour"
+    },
+    {
       "source": "/data/mcp",
       "destination": "https://ktvszjzryabjgxyobtyc.supabase.co/functions/v1/connecteur-equipe/mcp"
     },

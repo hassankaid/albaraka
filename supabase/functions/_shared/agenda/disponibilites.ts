@@ -14,7 +14,7 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { creneauxDeLHote, type HoteCalcul, type ReglesCalcul } from "./calcul.ts";
 import { heureLocale, lendemain } from "./fuseau.ts";
-import { ErreurGoogle, jetonAcces, occupations } from "../agenda_google.ts";
+import { aReconnecter, marquerErreur, occupationsCx, type Connexion } from "./fournisseurs.ts";
 import type { Candidat } from "./repartition.ts";
 
 export type Evenement = {
@@ -112,24 +112,20 @@ async function pris(db: SupabaseClient, ids: string[], debut: Date, fin: Date, s
   return res;
 }
 
-/** Créneaux occupés de l'agenda perso ; lève si un agenda connecté est illisible. */
+/** Créneaux occupés de l'agenda perso (Google ou Microsoft) ; lève si un agenda connecté est illisible. */
 async function occupe(db: SupabaseClient, hoteId: string, debut: Date, fin: Date) {
-  const { data: cx } = await db.from("agenda_connexions").select("id, fournisseur, statut").eq("hote_id", hoteId);
+  const { data: cx } = await db.from("agenda_connexions").select("id, fournisseur, statut, agenda_ecriture").eq("hote_id", hoteId);
   const res: { debut: number; fin: number }[] = [];
-  for (const c of cx ?? []) {
-    if (c.fournisseur !== "google") continue; // Microsoft : à brancher
+  for (const c of (cx ?? []) as (Connexion & { statut: string })[]) {
     if (c.statut !== "ok") throw new Error(`connexion ${c.id} à reconnecter`);
     const { data: cals } = await db.from("agenda_connexion_calendriers").select("calendrier_id").eq("connexion_id", c.id).eq("bloque", true);
     if (!cals?.length) continue;
     try {
-      const { data: rt } = await db.rpc("agenda_connexion_jeton", { p_connexion_id: c.id });
-      if (!rt) throw new ErreurGoogle(401, "invalid_grant", "jeton absent");
-      const occ = await occupations(await jetonAcces(rt as string), cals.map((x) => x.calendrier_id as string), debut, fin);
+      const occ = await occupationsCx(db, c, cals.map((x) => x.calendrier_id as string), debut, fin);
       for (const o of occ) res.push({ debut: Date.parse(o.debut), fin: Date.parse(o.fin) });
     } catch (e) {
-      const msg = e instanceof ErreurGoogle && e.aReconnecter ? "Accès retiré ou expiré : reconnecter l'agenda" : `Lecture impossible : ${(e as Error).message}`;
-      await db.from("agenda_connexions").update({ statut: "erreur", derniere_erreur: msg }).eq("id", c.id);
-      await db.from("agenda_connexions").update({ erreur_depuis: new Date().toISOString() }).eq("id", c.id).is("erreur_depuis", null);
+      const msg = aReconnecter(e) ? "Accès retiré ou expiré : reconnecter l'agenda" : `Lecture impossible : ${(e as Error).message}`;
+      await marquerErreur(db, c.id, msg);
       await db.from("agenda_journal").insert({ connexion_id: c.id, type: "lecture_agenda_erreur", details: { message: msg } }).then(() => undefined, () => undefined);
       throw e;
     }
