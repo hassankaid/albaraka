@@ -172,11 +172,30 @@ serve(async (req) => {
             lisible[id] = false;
           }
         }));
+        // Les rendez-vous eux-mêmes (et les calls Calendly) sont aussi dans l'agenda
+        // perso : sans ce retrait, chacun s'afficherait deux fois, une fois en
+        // « Occupé » derrière le bloc du rendez-vous (constaté au test du 28/11).
+        const callsCalendly = (calls ?? []).filter((c) => !String(c.calendly_event_id ?? "").startsWith("agenda:"));
+        const pris = (id: string) => [
+          ...(rdvs ?? []).filter((r) => r.hote_id === id).map((r) => [Date.parse(r.debut as string), Date.parse(r.fin as string)] as const),
+          ...callsCalendly.filter((c) => c.assigned_to === id).map((c) => {
+            const d = Date.parse(c.scheduled_at as string);
+            return [d, d + ((c.duration_minutes as number) || 30) * 60_000] as const;
+          }),
+        ];
+        const occupeAffiche = occ.flatMap((o) => {
+          let morceaux: [number, number][] = [[Date.parse(o.debut), Date.parse(o.fin)]];
+          for (const [a, z] of pris(o.hote_id)) {
+            morceaux = morceaux.flatMap(([d, f]) => (z <= d || a >= f ? [[d, f]] : [...(a > d ? [[d, a]] : []), ...(z < f ? [[z, f]] : [])]) as [number, number][]);
+          }
+          return morceaux.filter(([d, f]) => f - d >= 5 * 60_000)
+            .map(([d, f]) => ({ hote_id: o.hote_id, debut: new Date(d).toISOString(), fin: new Date(f).toISOString() }));
+        });
         return json({
           hotes: (hotes ?? []).map((h) => ({ ...h, agenda_lisible: lisible[h.hote_id as string] ?? true })),
           rdvs: (rdvs ?? []).map((r) => ({ ...r, agenda: nomEv.get(r.evenement_id as string) ?? null })),
-          calls: (calls ?? []).filter((c) => !String(c.calendly_event_id ?? "").startsWith("agenda:")),
-          dispos, occupe: occ,
+          calls: callsCalendly,
+          dispos, occupe: occupeAffiche,
         });
       }
 

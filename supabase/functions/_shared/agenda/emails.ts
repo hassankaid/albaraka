@@ -21,7 +21,7 @@ const PLATEFORME = "https://plateforme.albarakaecosysteme.com";
 export type RdvEmail = {
   id: string; debut: string; fin: string; statut: string; prenom: string; nom: string | null; email: string;
   telephone: string | null; fuseau_prospect: string | null; jeton_gestion: string; jeton_reservation?: string | null;
-  uid_ics: string; sequence_ics: number; call_id?: string | null; visio_url?: string | null;
+  uid_ics: string; sequence_ics: number; call_id?: string | null; visio_url?: string | null; externe_event_id?: string | null;
 };
 export type Changement = "cree" | "decale" | "annule";
 
@@ -180,7 +180,12 @@ export async function suiteEmails(
 
   const envois: [string, () => Promise<string | undefined>][] = [];
   if (!opts.seulementHote) envois.push(["prospect", () => envoyer({ a: rdv.email, objet: prospect.objet, html: prospect.html, repondreA: hote.email_reponse, ics: { contenu: icsProspect, methode } })]);
-  if (!opts.seulementProspect) envois.push(["hote", () => envoyer({ a: hote.email_reponse, objet: hoteMail.objet, html: hoteMail.html, repondreA: rdv.email, ics: { contenu: icsHote, methode } })]);
+  // Hôte dont l'agenda Google / Outlook est relié : l'événement y est déjà écrit
+  // (et déplacé / supprimé) par le moteur. Joindre aussi l'invitation .ics le
+  // ferait apparaître EN DOUBLE (Gmail ajoute seul les invitations reçues,
+  // constaté au test du 28/11). Sans agenda relié, l'.ics reste son seul moyen.
+  const agendaRelie = !!rdv.externe_event_id;
+  if (!opts.seulementProspect) envois.push(["hote", () => envoyer({ a: hote.email_reponse, objet: hoteMail.objet, html: hoteMail.html, repondreA: rdv.email, ics: agendaRelie ? undefined : { contenu: icsHote, methode } })]);
   for (const [qui_, f] of envois) {
     try {
       const id = await f();

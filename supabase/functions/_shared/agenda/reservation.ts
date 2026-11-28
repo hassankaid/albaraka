@@ -222,6 +222,7 @@ async function suiteAgenda(db: SupabaseClient, quoi: Changement, rdv: Rdv, ev: E
     if (cx && cx.statut === "ok") {
       await modifierCx(db, cx as Connexion, ancien.externe_event_id, evenementAgenda(ev, rdv));
       await db.from("agenda_rdv").update({ connexion_id: cx.id, externe_event_id: ancien.externe_event_id }).eq("id", rdv.id);
+      rdv.connexion_id = cx.id; rdv.externe_event_id = ancien.externe_event_id; // lu par les e-mails (pas d'.ics à l'hôte)
       await journal(db, rdv.id, "agenda_deplace", {});
       return;
     }
@@ -232,6 +233,7 @@ async function suiteAgenda(db: SupabaseClient, quoi: Changement, rdv: Rdv, ev: E
   if (!cx) return; // pas d'agenda connecté : l'hôte a l'e-mail (avec .ics) et sa liste dans la plateforme
   const id = await creerCx(db, cx as Connexion, evenementAgenda(ev, rdv));
   await db.from("agenda_rdv").update({ connexion_id: cx.id, externe_event_id: id }).eq("id", rdv.id);
+  rdv.connexion_id = cx.id; rdv.externe_event_id = id; // lu par les e-mails (pas d'.ics à l'hôte)
   await journal(db, rdv.id, "agenda_ecrit", { fournisseur: cx.fournisseur });
 }
 

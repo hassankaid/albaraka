@@ -25,7 +25,7 @@ import ActionsRdvAgenda from "@/components/agenda/ActionsRdvAgenda";
 import { ChevronLeft, ChevronRight, Loader2, Phone, RefreshCw, Video } from "lucide-react";
 
 const PARIS = "Europe/Paris";
-const PX_MIN = 1.1; // hauteur d'une minute
+const PX_MIN = 1.5; // hauteur d'une minute (1 h = 90 px : un rendez-vous de 20 min reste lisible)
 const PAS_DEPOT = 5; // minutes
 
 type Hote = { hote_id: string; nom_affiche: string; agenda_lisible: boolean };
@@ -239,19 +239,23 @@ export default function Planning() {
                         </Link>
                       );
                     })}
-                    {vue!.rdvs.filter((x) => x.hote_id === h.hote_id && dans(x, c.date)).map((x) => (
+                    {vue!.rdvs.filter((x) => x.hote_id === h.hote_id && dans(x, c.date)).map((x) => {
+                      const court = Date.parse(x.fin) - Date.parse(x.debut) < 40 * 60_000;
+                      return (
                       <button
                         key={x.id} type="button" draggable
                         onDragStart={() => { glisse.current = x; }}
                         onClick={() => setChoisi(x)}
-                        className="overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[11px] leading-tight text-white shadow-sm"
+                        className={`z-10 overflow-hidden rounded-md border-l-4 border-black/25 px-1.5 text-left text-[12px] leading-tight text-white shadow-md hover:brightness-110 ${court ? "flex items-center gap-1 whitespace-nowrap" : "py-1"}`}
                         style={{ ...style(x.debut, x.fin), background: couleur(x.agenda?.cle) }}
-                        title={`${x.agenda?.nom ?? ""} · ${x.prenom} ${x.nom ?? ""}`}
+                        title={`${fmt({ hour: "2-digit", minute: "2-digit" }).format(Date.parse(x.debut))} – ${fmt({ hour: "2-digit", minute: "2-digit" }).format(Date.parse(x.fin))} · ${x.prenom} ${x.nom ?? ""} · ${x.agenda?.nom ?? ""}`}
                       >
-                        <b>{fmt({ hour: "2-digit", minute: "2-digit" }).format(Date.parse(x.debut))}</b> {x.prenom} {x.nom ?? ""}
-                        <div className="truncate opacity-90">{x.agenda?.nom}</div>
+                        <b className="shrink-0">{fmt({ hour: "2-digit", minute: "2-digit" }).format(Date.parse(x.debut))}</b>
+                        <span className={court ? "truncate" : "block truncate font-medium"}>{x.prenom} {x.nom ?? ""}</span>
+                        {!court && <span className="block truncate opacity-85">{x.agenda?.nom}</span>}
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               );
