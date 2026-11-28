@@ -242,8 +242,9 @@ export default function MonAgenda() {
             <CardHeader className="pb-3">
               <CardTitle className="text-base">{connexions.length ? "Ajouter un autre compte" : "Connecter mon agenda"}</CardTitle>
               <CardDescription>
-                Google ou Microsoft te demandera l'autorisation. Si Google affiche « Google n'a pas validé cette application »,
-                clique sur « Paramètres avancés » puis « Accéder à Al Baraka » : c'est notre propre application, en cours de validation.
+                Pour le moment, seul Google Agenda peut être connecté : ton adresse Gmail et l'agenda qui va avec. Google te
+                demandera l'autorisation ; s'il affiche « Google n'a pas validé cette application », clique sur « Paramètres
+                avancés » puis « Accéder à Al Baraka » : c'est notre propre application, en cours de validation.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-wrap gap-2">
@@ -251,9 +252,9 @@ export default function MonAgenda() {
                 {occupe === "connecter:google" && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
                 Connecter Google Agenda
               </Button>
-              <Button variant="outline" onClick={() => connecter("microsoft")} disabled={!!occupe}>
-                {occupe === "connecter:microsoft" && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
-                Connecter Outlook / Hotmail
+              {/* Outlook / Hotmail : prêt côté code, en attente de l'inscription Azure (28/11/2026). */}
+              <Button variant="outline" disabled title="La connexion Outlook / Hotmail ouvre bientôt">
+                Outlook / Hotmail (bientôt)
               </Button>
             </CardContent>
           </Card>
