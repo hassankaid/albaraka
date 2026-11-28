@@ -11,10 +11,42 @@
 import { useEffect, useMemo, useState } from "react";
 import { T } from "../theme";
 import { getTunnelPrefill } from "../lib/source";
+import ReservationAgenda from "@/components/agenda/ReservationAgenda";
+import { cleDepuisCalendly, useAgendaActif } from "@/components/agenda/agendaApi";
 
 const WIDGET_JS = "https://assets.calendly.com/assets/external/widget.js";
 
+/**
+ * Moteur de rendez-vous interne (28/11/2026) : si l'agenda correspondant à ce
+ * lien Calendly est ouvert chez nous, on affiche notre calendrier à la place.
+ * Tant qu'il ne l'est pas, rien ne change (Calendly).
+ */
 export default function CalendlyInline({ url }: { url: string }) {
+  const cle = useMemo(() => cleDepuisCalendly(url), [url]);
+  const interne = useAgendaActif(cle);
+  const prefill = useMemo(() => getTunnelPrefill(), []);
+  if (cle && interne === null) return <Attente />;
+  if (cle && interne) {
+    return (
+      <ReservationAgenda
+        cle={cle}
+        prefill={{ prenom: prefill?.firstName, email: prefill?.email, telephone: prefill?.phone }}
+      />
+    );
+  }
+  return <WidgetCalendly url={url} />;
+}
+
+function Attente() {
+  return (
+    <div style={{ display: "flex", justifyContent: "center", padding: 48 }}>
+      <div style={{ width: 36, height: 36, borderRadius: "50%", border: "3px solid rgba(201,160,78,0.25)", borderTopColor: T.gold, animation: "albcal-spin 0.9s linear infinite" }} />
+      <style>{`@keyframes albcal-spin { to { transform: rotate(360deg); } }`}</style>
+    </div>
+  );
+}
+
+function WidgetCalendly({ url }: { url: string }) {
   const [loaded, setLoaded] = useState(false);
   const prefill = useMemo(() => getTunnelPrefill(), []);
 

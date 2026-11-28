@@ -21,6 +21,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { capterAttribution, type Attribution } from "../api";
+import ReservationAgenda from "@/components/agenda/ReservationAgenda";
+import { useAgendaActif } from "@/components/agenda/agendaApi";
 
 export const LIEN_AGENDA = "https://calendly.com/d/dz73-r3j-q2v/site-web-al-baraka";
 
@@ -55,7 +57,31 @@ export function estReservation(message: unknown): boolean {
   return (message as { event?: string } | null)?.event === "calendly.event_scheduled";
 }
 
+/**
+ * Moteur de rendez-vous interne (28/11/2026) : dès que l'agenda « site-web » est
+ * ouvert chez nous, il remplace l'iframe Calendly (même page /merci ensuite).
+ */
 export default function AgendaCalendly() {
+  const naviguer = useNavigate();
+  const interne = useAgendaActif("site-web");
+  const [attribution] = useState(() => capterAttribution());
+  if (interne === null) return <div className="v-agenda" />;
+  if (interne) {
+    return (
+      <div className="v-agenda">
+        <ReservationAgenda
+          cle="site-web"
+          sansRedirection
+          suivi={attribution ? { utm_source: attribution.utm_source, utm_medium: attribution.utm_medium, utm_campaign: attribution.utm_campaign, utm_content: attribution.utm_content, utm_term: attribution.utm_term } : undefined}
+          onReserve={() => naviguer("/merci")}
+        />
+      </div>
+    );
+  }
+  return <IframeCalendly />;
+}
+
+function IframeCalendly() {
   const naviguer = useNavigate();
   const [hauteur, setHauteur] = useState<number | null>(null);
   const cadre = useRef<HTMLIFrameElement>(null);

@@ -12,6 +12,14 @@ import VitrineApp from "./VitrineApp";
 import { SUPABASE_CLE_PUBLIQUE, SUPABASE_URL } from "./api";
 import { cartesVisibles, nombrePositions } from "./composants/Carrousel";
 
+// Moteur de rendez-vous interne (28/11/2026) : tant que l'agenda « site-web »
+// n'est pas ouvert chez nous, la vitrine garde l'agenda Calendly. C'est ce cas
+// que ces tests vérifient ; la bascule a ses propres tests.
+vi.mock("@/components/agenda/agendaApi", async (orig) => ({
+  ...(await orig<typeof import("@/components/agenda/agendaApi")>()),
+  useAgendaActif: () => false,
+}));
+
 beforeEach(() => {
   window.history.pushState({}, "", "/site-vitrine/");
   // jsdom n'a ni ResizeObserver ni scrollTo.

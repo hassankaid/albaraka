@@ -1,0 +1,149 @@
+// Pages publiques du moteur de rendez-vous interne (28/11/2026) :
+//   /reserver/:cle            — page de réservation autonome (liens partagés,
+//                               coaching payant avec ?jeton=…)
+//   /rendez-vous/:jeton       — « gérer mon rendez-vous » (lien des e-mails) :
+//                               déplacer ou annuler.
+import { useEffect, useState } from "react";
+import { useParams, useSearchParams } from "react-router-dom";
+import ReservationAgenda from "@/components/agenda/ReservationAgenda";
+import {
+  appelAgenda, ErreurAgenda, formatHeure, formatJour, fuseauDuNavigateur, lienReservation,
+  type EvenementPublic, type RdvPublic,
+} from "@/components/agenda/agendaApi";
+
+const FOND = "#0A0A0A";
+const OR = "#C9A04E";
+const CREME = "#F5F1E6";
+const CREME_DOUX = "rgba(245,241,230,0.66)";
+
+function Cadre({ titre, children }: { titre: string; children: React.ReactNode }) {
+  useEffect(() => { document.title = `${titre} — Al Baraka`; }, [titre]);
+  return (
+    <div style={{ minHeight: "100vh", background: FOND, color: CREME, fontFamily: "'Poppins', system-ui, sans-serif", padding: "36px 16px 60px" }}>
+      <div style={{ maxWidth: 560, margin: "0 auto" }}>
+        <div style={{ textAlign: "center", letterSpacing: "0.3em", fontSize: 13, color: OR, fontWeight: 600 }}>AL BARAKA</div>
+        <h1 style={{ textAlign: "center", fontSize: 26, margin: "14px 0 24px", fontWeight: 700 }}>{titre}</h1>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function PageReservation() {
+  const { cle = "" } = useParams();
+  const [sp] = useSearchParams();
+  const jeton = sp.get("jeton");
+  const [fait, setFait] = useState<RdvPublic | null>(null);
+  const fuseau = fuseauDuNavigateur();
+  if (fait) {
+    return (
+      <Cadre titre="Rendez-vous confirmé">
+        <p style={{ textAlign: "center", color: CREME_DOUX, lineHeight: 1.6 }}>
+          C'est noté pour le <b style={{ color: CREME }}>{formatJour(fait.debut, fuseau)} à {formatHeure(fait.debut, fuseau)}</b>.
+          Tu vas recevoir un e-mail de confirmation, avec le lien pour déplacer ou annuler.
+        </p>
+      </Cadre>
+    );
+  }
+  return (
+    <Cadre titre="Prendre rendez-vous">
+      <ReservationAgenda cle={cle} jeton={jeton} onReserve={(r, redirection) => { if (!redirection) setFait(r); }} />
+    </Cadre>
+  );
+}
+
+type Gestion = { evenement: EvenementPublic; rdv: RdvPublic; modifiable: boolean };
+
+export function GestionRendezVous() {
+  const { jeton = "" } = useParams();
+  const fuseau = fuseauDuNavigateur();
+  const [g, setG] = useState<Gestion | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [mode, setMode] = useState<"vue" | "deplacer" | "annuler">("vue");
+  const [motif, setMotif] = useState("");
+  const [envoi, setEnvoi] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const charger = () =>
+    appelAgenda<Gestion>({ action: "gestion", jeton_gestion: jeton })
+      .then(setG)
+      .catch((e: ErreurAgenda) => setErreur(e.code === "rdv_introuvable" ? "Ce lien n'est pas valide." : "Le service ne répond pas. Réessaie dans un instant."));
+  useEffect(() => { charger(); }, [jeton]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function annuler() {
+    setEnvoi(true);
+    try {
+      await appelAgenda({ action: "annuler", jeton_gestion: jeton, motif: motif.trim() || null });
+      setMessage("Ton rendez-vous est annulé.");
+      setMode("vue");
+      await charger();
+    } catch (e) {
+      setMessage((e as ErreurAgenda).code === "trop_tard" ? "Ce rendez-vous ne peut plus être annulé." : "L'annulation n'a pas abouti. Réessaie.");
+    } finally {
+      setEnvoi(false);
+    }
+  }
+
+  if (erreur) return <Cadre titre="Mon rendez-vous"><p style={{ textAlign: "center", color: CREME_DOUX }}>{erreur}</p></Cadre>;
+  if (!g) return <Cadre titre="Mon rendez-vous"><p style={{ textAlign: "center", color: CREME_DOUX }}>Chargement…</p></Cadre>;
+
+  const bouton = (plein: boolean): React.CSSProperties => ({
+    flex: 1, padding: "13px 16px", borderRadius: 999, fontSize: 15, fontWeight: 700, cursor: "pointer",
+    border: `1.5px solid ${OR}`, background: plein ? OR : "transparent", color: plein ? "#1A1206" : OR,
+  });
+  const annule = g.rdv.statut === "annule";
+
+  return (
+    <Cadre titre="Mon rendez-vous">
+      <div style={{ background: "rgba(245,241,230,0.05)", border: "1px solid rgba(201,160,78,0.3)", borderRadius: 18, padding: "20px 20px" }}>
+        <div style={{ fontSize: 13, color: OR, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" }}>{g.evenement.nom}</div>
+        <div style={{ fontSize: 20, fontWeight: 700, marginTop: 8, textTransform: "capitalize", textDecoration: annule ? "line-through" : "none" }}>
+          {formatJour(g.rdv.debut, fuseau)} à {formatHeure(g.rdv.debut, fuseau)}
+        </div>
+        <div style={{ color: CREME_DOUX, marginTop: 6, fontSize: 14 }}>
+          {g.evenement.duree_min} min · {g.evenement.lieu_type === "telephone" ? "on t'appelle au numéro indiqué" : g.evenement.lieu_type === "zoom" ? "visio Zoom" : ""}
+          {annule ? " · annulé" : ""}
+        </div>
+      </div>
+
+      {message && <p style={{ textAlign: "center", marginTop: 18, color: CREME }}>{message}</p>}
+
+      {annule && (
+        <p style={{ textAlign: "center", marginTop: 18 }}>
+          <a href={lienReservation(g.evenement.cle)} style={{ color: OR, fontWeight: 600 }}>Reprendre un rendez-vous</a>
+        </p>
+      )}
+
+      {g.modifiable && mode === "vue" && (
+        <div style={{ display: "flex", gap: 12, marginTop: 20 }}>
+          <button type="button" style={bouton(true)} onClick={() => setMode("deplacer")}>Déplacer</button>
+          <button type="button" style={bouton(false)} onClick={() => setMode("annuler")}>Annuler</button>
+        </div>
+      )}
+      {!g.modifiable && !annule && <p style={{ textAlign: "center", marginTop: 18, color: CREME_DOUX }}>Ce rendez-vous ne peut plus être modifié en ligne.</p>}
+
+      {mode === "deplacer" && (
+        <div style={{ marginTop: 20 }}>
+          <ReservationAgenda
+            cle={g.evenement.cle}
+            decalage={{ jetonGestion: jeton, onDecale: async () => { setMessage("C'est déplacé. Tu vas recevoir un e-mail de confirmation."); setMode("vue"); await charger(); } }}
+          />
+          <p style={{ textAlign: "center", marginTop: 12 }}>
+            <button type="button" onClick={() => setMode("vue")} style={{ background: "none", border: "none", color: CREME_DOUX, cursor: "pointer", textDecoration: "underline" }}>Retour</button>
+          </p>
+        </div>
+      )}
+
+      {mode === "annuler" && (
+        <div style={{ marginTop: 20 }}>
+          <textarea value={motif} onChange={(e) => setMotif(e.target.value)} placeholder="Un mot sur la raison (facultatif)" rows={3}
+            style={{ width: "100%", boxSizing: "border-box", borderRadius: 12, padding: 12, fontSize: 15, border: "1px solid rgba(201,160,78,0.35)", background: "rgba(245,241,230,0.04)", color: CREME }} />
+          <div style={{ display: "flex", gap: 12, marginTop: 12 }}>
+            <button type="button" disabled={envoi} style={bouton(true)} onClick={annuler}>{envoi ? "Un instant…" : "Confirmer l'annulation"}</button>
+            <button type="button" style={bouton(false)} onClick={() => setMode("vue")}>Retour</button>
+          </div>
+        </div>
+      )}
+    </Cadre>
+  );
+}

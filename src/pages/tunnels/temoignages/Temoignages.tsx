@@ -31,6 +31,7 @@ import TestimonialTile from "../components/TestimonialTile";
 import FeaturedTestimonial from "../components/FeaturedTestimonial";
 import { TEMOIGNAGES, PLACEHOLDER_COUNT, testimonialKey } from "./content";
 import { repartirEnColonnes, COMPILATION, COMPILATION_DUREE } from "../lib/testimonials";
+import { useLienRdv } from "@/components/agenda/agendaApi";
 import { useColonnes } from "../lib/useColonnes";
 
 const placeholders = Array.from({ length: PLACEHOLDER_COUNT }, (_, i) => i + 1);
@@ -74,6 +75,8 @@ function PlaceholderTile({ n }: { n: number }) {
 }
 
 export default function Temoignages() {
+  // Moteur de rendez-vous interne (28/11/2026) : son agenda dès qu'il est ouvert.
+  const lienRdv = useLienRdv(CONFERENCE.temoignagesCalendlyUrl);
   useEffect(() => {
     trackLandingView();
     ensureTunnelFonts();
@@ -191,7 +194,7 @@ export default function Temoignages() {
           {/* Pas d'événement Calendly disponible → panneau d'attente plutôt
               qu'un bouton qui mènerait à une page d'erreur. */}
           {CONFERENCE.temoignagesCalendlyUrl ? (
-            <a className="albt-cta" href={CONFERENCE.temoignagesCalendlyUrl}>
+            <a className="albt-cta" href={lienRdv ?? CONFERENCE.temoignagesCalendlyUrl}>
               Prendre rendez-vous
             </a>
           ) : (

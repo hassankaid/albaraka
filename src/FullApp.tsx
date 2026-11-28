@@ -51,6 +51,8 @@ const Dashboard = lazyPage(() => import("./pages/Dashboard"));
 const Leads = lazyPage(() => import("./pages/Leads"));
 const Calls = lazyPage(() => import("./pages/Calls"));
 const MonAgenda = lazyPage(() => import("./pages/agenda/MonAgenda"));
+const PageReservation = lazyPage(() => import("./pages/public/agenda/PagesAgenda").then((m) => ({ default: m.PageReservation })));
+const GestionRendezVous = lazyPage(() => import("./pages/public/agenda/PagesAgenda").then((m) => ({ default: m.GestionRendezVous })));
 const Contacts = lazyPage(() => import("./pages/Contacts"));
 const Sales = lazyPage(() => import("./pages/Sales"));
 const Payments = lazyPage(() => import("./pages/Payments"));
@@ -239,6 +241,9 @@ const FullApp = () => (
               <Route path="/checkout/coaching" element={<CoachingCheckout />} />
               <Route path="/checkout/coaching/:slug" element={<CoachingCheckout />} />
               <Route path="/coaching/confirmation" element={<CoachingConfirmation />} />
+              {/* Moteur de rendez-vous interne (28/11/2026) : réservation et gestion, publiques */}
+              <Route path="/reserver/:cle" element={<PageReservation />} />
+              <Route path="/rendez-vous/:jeton" element={<GestionRendezVous />} />
               <Route path="/checkout/al-baraka-200" element={<AlBaraka200Checkout />} />
               <Route path="/checkout/al-baraka-200/:installments" element={<AlBaraka200Checkout />} />
               <Route element={<ProtectedRoute />}>

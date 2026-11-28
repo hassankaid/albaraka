@@ -18,6 +18,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Loader2, AlertTriangle, Calendar } from "lucide-react";
+import { useLienRdv } from "@/components/agenda/agendaApi";
 import { VideoPlayer } from "@/components/training/VideoPlayer";
 
 // Sprint S5 (17/05/2026) : on reutilise le composant <VideoPlayer/> du module
@@ -484,10 +485,12 @@ function ConfirmModal({
   const [checkedPrice, setCheckedPrice] = useState(false);
   const [checkedJoin, setCheckedJoin] = useState(false);
   const canReserve = checkedPrice && checkedJoin;
+  // Moteur de rendez-vous interne (28/11/2026) : son agenda dès qu'il est ouvert.
+  const lien = useLienRdv(calendlyUrl) ?? calendlyUrl;
 
   function reserve() {
     if (!canReserve) return;
-    window.open(calendlyUrl, "_blank", "noopener,noreferrer");
+    window.open(lien, "_blank", "noopener,noreferrer");
   }
 
   return (

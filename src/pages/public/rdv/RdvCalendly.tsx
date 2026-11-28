@@ -24,6 +24,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { CheckCircle2 } from "lucide-react";
 import logo from "@/assets/al-baraka-logo-v2.png";
+import ReservationAgenda from "@/components/agenda/ReservationAgenda";
+import { useAgendaActif } from "@/components/agenda/agendaApi";
 import {
   THEME,
   RDV_CALENDLY,
@@ -40,6 +42,9 @@ export default function RdvCalendly() {
   // « INSCRIPTION CONFÉRENCE » sur /rdv, « REDIFFUSION CONFÉRENCE » sur
   // /rdv-rediffusion : seule cette ligne distingue les deux parcours.
   const CALENDLY_URL = RDV_CALENDLY[parcoursCourant(pathname)];
+  // Moteur de rendez-vous interne (28/11/2026) : même agenda, ouvert chez nous ?
+  const cleInterne = parcoursCourant(pathname) === "rediffusion" ? "rediffusion-conference" : "inscription-conference";
+  const interne = useAgendaActif(cleInterne);
   const [ready, setReady] = useState(false);
   const [scriptLoaded, setScriptLoaded] = useState(false);
   const prefill = useMemo(() => getStoredPrefill(), []);
@@ -52,9 +57,9 @@ export default function RdvCalendly() {
     setReady(true);
   }, [navigate, base]);
 
-  // Injection du script officiel Calendly (widget inline)
+  // Injection du script officiel Calendly (widget inline), seulement si l'agenda interne n'est pas ouvert
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || interne !== false) return;
     if (typeof window === "undefined") return;
     if ((window as any).Calendly) {
       setScriptLoaded(true);
@@ -74,7 +79,7 @@ export default function RdvCalendly() {
     s.async = true;
     s.onload = () => setScriptLoaded(true);
     document.body.appendChild(s);
-  }, [ready]);
+  }, [ready, interne]);
 
   // Construction de l'URL Calendly avec pré-remplissage
   const calendlyUrlWithPrefill = useMemo(() => {
@@ -242,8 +247,13 @@ export default function RdvCalendly() {
           ))}
         </div>
 
-        {/* Embed Calendly */}
-        {!CALENDLY_URL ? (
+        {/* Agenda interne s'il est ouvert, sinon l'embed Calendly */}
+        {interne === null ? null : interne ? (
+          <ReservationAgenda
+            cle={cleInterne}
+            prefill={prefill ? { prenom: prefill.first_name, nom: prefill.last_name, email: prefill.email, telephone: prefill.phone } : null}
+          />
+        ) : !CALENDLY_URL ? (
           <div
             style={{
               background: "rgba(224,138,106,0.08)",
