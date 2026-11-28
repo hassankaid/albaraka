@@ -390,7 +390,7 @@ export default function DashboardLayout() {
 
 function SidebarNavLink({ item, onClose }: { item: NavItem; onClose: () => void }) {
   const location = useLocation();
-  const needsEnd = item.path === "/training" || item.path === "/coaching" || item.path === "/mon-coaching";
+  const needsEnd = item.path === "/training" || item.path === "/coaching" || item.path === "/mon-coaching" || item.path === "/agenda";
   // /parcours/* doit garder l'item "Formation" actif dans la sidebar
   const extraActive =
     item.path === "/training" && location.pathname.startsWith("/parcours/");

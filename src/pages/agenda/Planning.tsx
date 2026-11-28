@@ -170,7 +170,7 @@ export default function Planning() {
         <Button size="icon" variant="outline" onClick={() => setRef(ajouterJours(ref, mode === "semaine" ? -7 : -1))}><ChevronLeft className="h-4 w-4" /></Button>
         <Button size="sm" variant="outline" onClick={() => setRef(jourParis(Date.now()))}>Aujourd'hui</Button>
         <Button size="icon" variant="outline" onClick={() => setRef(ajouterJours(ref, mode === "semaine" ? 7 : 1))}><ChevronRight className="h-4 w-4" /></Button>
-        <span className="font-medium capitalize">{titre}</span>
+        <span className="font-medium">{titre.charAt(0).toUpperCase() + titre.slice(1)}</span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <Button size="sm" variant={mode === "jour" ? "default" : "outline"} onClick={() => setMode("jour")}>Jour{ceo ? " · équipe" : ""}</Button>
           <Button size="sm" variant={mode === "semaine" ? "default" : "outline"} onClick={() => setMode("semaine")}>Semaine</Button>
