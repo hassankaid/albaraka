@@ -1,4 +1,4 @@
-// Administration des agendas (29/11/2026) : création d'un agenda et lien à partager.
+// Administration des agendas (28/11/2026) : création d'un agenda et lien à partager.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { cleDepuisNom } from "@/components/agenda/agendaApi";

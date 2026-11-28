@@ -6,7 +6,7 @@
 // - Réglages (durée, pas, préavis, horizon, pauses, répartition, lieu, redirection).
 // - Hôtes : qui reçoit les rendez-vous, priorité, modèle d'horaires.
 // - Équipe : horaires et adresse de réponse de chaque hôte.
-// - Nouvel agenda (29/11) : créé fermé, réglages par défaut proches de ceux
+// - Nouvel agenda (28/11) : créé fermé, réglages par défaut proches de ceux
 //   repris de Calendly ; son lien permanent /prendre-rdv/<clé> se copie d'un clic.
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
