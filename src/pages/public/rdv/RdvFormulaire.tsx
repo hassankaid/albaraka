@@ -275,8 +275,8 @@ function MessageRetour({ texte, onRetour }: { texte: string; onRetour: () => voi
 function Fin({ titre, texte }: { titre: string; texte: string }) {
   return (
     <div style={{ textAlign: "center", padding: "6px 0" }}>
-      <h2 className="rdvf-titre" style={{ marginBottom: 16 }}>{titre}</h2>
-      <p style={{ color: THEME.creamMuted, fontSize: 15.5, lineHeight: 1.65, margin: 0 }}>{texte}</p>
+      {titre && <h2 className="rdvf-titre" style={{ marginBottom: 16 }}>{titre}</h2>}
+      <p style={titre ? { color: THEME.creamMuted, fontSize: 15.5, lineHeight: 1.65, margin: 0 } : { color: THEME.cream, fontSize: 17, lineHeight: 1.65, margin: 0 }}>{texte}</p>
     </div>
   );
 }

@@ -109,7 +109,7 @@ export const FINS = {
       "Notre accompagnement demande un vrai engagement de votre part. Nous préférons vous le dire plutôt que de vous faire perdre votre temps.",
   },
   budget: {
-    titre: "Merci pour votre honnêteté",
+    titre: "",
     texte:
       "Merci pour votre honnêteté. Pour l'instant, on ne pourra pas vous accompagner dans de bonnes conditions, et on préfère vous le dire plutôt que de vous faire perdre votre temps.",
   },
