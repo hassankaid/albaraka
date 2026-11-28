@@ -202,3 +202,19 @@ export async function supprimerEvenement(acces: string, calendrier: string, even
     throw e;
   }
 }
+
+export type EtatEvenement = { etat: "absent" } | { etat: "present"; debut: string; fin: string };
+
+/** État actuel d'un événement écrit par le moteur (synchro des changements faits dans l'agenda). */
+export async function lireEvenement(acces: string, calendrier: string, eventId: string): Promise<EtatEvenement> {
+  try {
+    const j = await appel(acces, `/calendars/${encodeURIComponent(calendrier)}/events/${encodeURIComponent(eventId)}`);
+    if (!j || j.status === "cancelled") return { etat: "absent" };
+    const debut = j.start?.dateTime, fin = j.end?.dateTime;
+    if (!debut || !fin) return { etat: "absent" }; // transformé en événement « journée entière » : on ne sait plus l'heure
+    return { etat: "present", debut: new Date(debut).toISOString(), fin: new Date(fin).toISOString() };
+  } catch (e) {
+    if (e instanceof ErreurGoogle && (e.statut === 404 || e.statut === 410)) return { etat: "absent" };
+    throw e;
+  }
+}

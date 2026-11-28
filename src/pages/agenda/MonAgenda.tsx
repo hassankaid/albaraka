@@ -159,7 +159,8 @@ export default function MonAgenda() {
         <h1 className="text-2xl font-semibold">Mon agenda</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Connecte ton agenda personnel : tes rendez-vous perso bloquent les créneaux proposés aux prospects, et chaque
-          rendez-vous pris s'y inscrit automatiquement.
+          rendez-vous pris s'y inscrit automatiquement. La synchronisation marche dans les deux sens : si tu déplaces ou
+          supprimes un rendez-vous dans ton agenda, la plateforme suit (et prévient le prospect) dans les 5 minutes.
         </p>
       </div>
 

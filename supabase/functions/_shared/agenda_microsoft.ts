@@ -157,3 +157,15 @@ export async function supprimerEvenementMicrosoft(acces: string, eventId: string
     throw e;
   }
 }
+
+/** État actuel d'un événement écrit par le moteur (synchro des changements faits dans Outlook). */
+export async function lireEvenementMicrosoft(acces: string, eventId: string): Promise<{ etat: "absent" } | { etat: "present"; debut: string; fin: string }> {
+  try {
+    const j = await appel(acces, `/me/events/${encodeURIComponent(eventId)}?$select=start,end,isCancelled,isAllDay`);
+    if (!j || j.isCancelled || j.isAllDay) return { etat: "absent" };
+    return { etat: "present", debut: new Date(`${j.start.dateTime.replace(/\.\d+$/, "")}Z`).toISOString(), fin: new Date(`${j.end.dateTime.replace(/\.\d+$/, "")}Z`).toISOString() };
+  } catch (e) {
+    if (e instanceof ErreurMicrosoft && e.statut === 404) return { etat: "absent" };
+    throw e;
+  }
+}

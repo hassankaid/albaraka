@@ -4,12 +4,12 @@
 // ─────────────────────────────────────────────────────────────────────────
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
-  creerEvenement, ErreurGoogle, jetonAcces, listerCalendriers, modifierEvenement, occupations, supprimerEvenement,
-  type EvenementAgenda,
+  creerEvenement, ErreurGoogle, jetonAcces, lireEvenement, listerCalendriers, modifierEvenement, occupations, supprimerEvenement,
+  type EtatEvenement, type EvenementAgenda,
 } from "../agenda_google.ts";
 import {
-  creerEvenementMicrosoft, ErreurMicrosoft, listerCalendriersMicrosoft, modifierEvenementMicrosoft, occupationsMicrosoft,
-  rafraichirMicrosoft, supprimerEvenementMicrosoft,
+  creerEvenementMicrosoft, ErreurMicrosoft, lireEvenementMicrosoft, listerCalendriersMicrosoft, modifierEvenementMicrosoft,
+  occupationsMicrosoft, rafraichirMicrosoft, supprimerEvenementMicrosoft,
 } from "../agenda_microsoft.ts";
 
 export type Connexion = { id: string; fournisseur: "google" | "microsoft"; agenda_ecriture: string };
@@ -63,4 +63,9 @@ export async function modifierCx(db: SupabaseClient, cx: Connexion, eventId: str
 export async function supprimerCx(db: SupabaseClient, cx: Connexion, eventId: string): Promise<void> {
   const j = await acces(db, cx);
   return cx.fournisseur === "microsoft" ? supprimerEvenementMicrosoft(j, eventId) : supprimerEvenement(j, cx.agenda_ecriture, eventId);
+}
+
+export async function lireCx(db: SupabaseClient, cx: Connexion, eventId: string): Promise<EtatEvenement> {
+  const j = await acces(db, cx);
+  return cx.fournisseur === "microsoft" ? lireEvenementMicrosoft(j, eventId) : lireEvenement(j, cx.agenda_ecriture, eventId);
 }

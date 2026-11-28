@@ -133,7 +133,9 @@ export async function decaler(
   }
 }
 
-export async function annuler(db: SupabaseClient, ev: Evenement, rdv: Rdv, par: "prospect" | "hote" | "equipe", motif: string | null) {
+export async function annuler(
+  db: SupabaseClient, ev: Evenement, rdv: Rdv, par: "prospect" | "hote" | "equipe", motif: string | null, opts: { sansAgenda?: boolean } = {},
+) {
   if (rdv.statut !== "confirme") throw new Refus("deja_annule");
   const { data, error } = await db.from("agenda_rdv")
     .update({ statut: "annule", annule_at: new Date().toISOString(), annule_par: par, motif_annulation: motif })
@@ -142,7 +144,36 @@ export async function annuler(db: SupabaseClient, ev: Evenement, rdv: Rdv, par: 
   if (!data) throw new Refus("deja_annule");
   await journal(db, rdv.id, "annule", { par, motif });
   const { data: h } = await db.from("agenda_hotes").select("hote_id, nom_affiche, email_reponse, fuseau, max_par_jour").eq("hote_id", rdv.hote_id).maybeSingle();
-  await suites(db, "annule", data as Rdv, ev, { ...(h as Hote), priorite: 2, horaire_id: null });
+  await suites(db, "annule", data as Rdv, ev, { ...(h as Hote), priorite: 2, horaire_id: null }, undefined, opts);
+}
+
+/**
+ * Le closer a déplacé l'événement dans SON agenda (Google, Outlook) : la
+ * plateforme suit, sans vérifier ses horaires (c'est lui qui décide), mais
+ * jamais par-dessus un autre de ses rendez-vous (la base le refuse : on
+ * journalise le conflit et on ne touche à rien). Même chaîne qu'un décalage :
+ * nouveau rendez-vous, nouveau call, e-mails ; l'événement de l'agenda est
+ * déjà à la bonne place, il garde son identifiant.
+ */
+export async function suivreDeplacementExterne(db: SupabaseClient, ev: Evenement, ancien: Rdv, debut: string, fin: string) {
+  const { error: e1 } = await db.from("agenda_rdv").update({ statut: "decale" }).eq("id", ancien.id).eq("statut", "confirme");
+  if (e1) throw new Refus("interne", e1.message);
+  const { data, error } = await db.from("agenda_rdv").insert({
+    evenement_id: ev.id, hote_id: ancien.hote_id, debut, fin,
+    prenom: ancien.prenom, nom: ancien.nom, email: ancien.email, telephone: ancien.telephone, fuseau_prospect: ancien.fuseau_prospect,
+    reponses: ancien.reponses, suivi: ancien.suivi, origine: ancien.origine,
+    contact_id: ancien.contact_id, lead_id: ancien.lead_id, uid_ics: ancien.uid_ics, sequence_ics: ancien.sequence_ics,
+    jeton_reservation: ancien.jeton_reservation, connexion_id: ancien.connexion_id, externe_event_id: ancien.externe_event_id,
+  }).select(COLONNES_RDV).single();
+  if (error || !data) {
+    await db.from("agenda_rdv").update({ statut: "confirme" }).eq("id", ancien.id).eq("statut", "decale").is("decale_vers", null);
+    throw new Refus(error?.code === "23P01" ? "creneau_pris" : "interne", error?.message);
+  }
+  await db.from("agenda_rdv").update({ decale_vers: (data as Rdv).id }).eq("id", ancien.id);
+  await journal(db, (data as Rdv).id, "decale_depuis_agenda", { depuis: ancien.id });
+  const { data: h } = await db.from("agenda_hotes").select("hote_id, nom_affiche, email_reponse, fuseau, max_par_jour").eq("hote_id", ancien.hote_id).maybeSingle();
+  await suites(db, "decale", data as Rdv, ev, { ...(h as Hote), priorite: 2, horaire_id: null }, ancien, { sansAgenda: true });
+  return data as Rdv;
 }
 
 // ── Suites ───────────────────────────────────────────────────────────────
@@ -204,11 +235,14 @@ async function hoteDe(db: SupabaseClient, id: string): Promise<Hote | null> {
   return data ? { ...(data as Omit<Hote, "priorite" | "horaire_id">), priorite: 2, horaire_id: null } : null;
 }
 
-export async function suites(db: SupabaseClient, quoi: Changement, rdv: Rdv, ev: Evenement, hote: Hote, ancien?: Rdv) {
+export async function suites(
+  db: SupabaseClient, quoi: Changement, rdv: Rdv, ev: Evenement, hote: Hote, ancien?: Rdv,
+  opts: { sansAgenda?: boolean } = {},
+) {
   // Décalé vers un autre hôte : l'ancien hôte reçoit une annulation, le nouveau un « nouveau rendez-vous ».
   const ancienHote = quoi === "decale" && ancien && ancien.hote_id !== rdv.hote_id ? await hoteDe(db, ancien.hote_id) : null;
   const toutes: [string, () => Promise<void>][] = [
-    ["agenda", () => suiteAgenda(db, quoi, rdv, ev, ancien)],
+    ["agenda", () => (opts.sansAgenda ? Promise.resolve() : suiteAgenda(db, quoi, rdv, ev, ancien))],
     ["crm", () => suiteCrm(db, quoi, rdv, ev, hote, ancien)],
     ["emails", async () => {
       if (ancienHote) {
