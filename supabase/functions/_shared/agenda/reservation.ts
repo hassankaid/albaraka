@@ -85,8 +85,8 @@ async function poser(
   throw new Refus("creneau_pris");
 }
 
-export async function reserver(db: SupabaseClient, ev: Evenement, d: Demande, maintenant = Date.now()) {
-  const dispo = await disponibilites(db, ev, maintenant, { equipe: d.origine === "equipe" });
+export async function reserver(db: SupabaseClient, ev: Evenement, d: Demande, maintenant = Date.now(), opts: { chezHote?: string } = {}) {
+  const dispo = await disponibilites(db, ev, maintenant, { equipe: d.origine === "equipe", seulement: opts.chezHote ? [opts.chezHote] : undefined });
   const libres = dispo.hotes.filter((h) => dispo.parHote.get(h.hote_id)?.includes(d.debut));
   if (!libres.length) throw new Refus(dispo.creneaux.length ? "creneau_pris" : "aucun_hote");
   const r = await poser(db, ev, d, libres);
@@ -157,7 +157,9 @@ export async function annuler(
  * nouveau rendez-vous, nouveau call, e-mails ; l'événement de l'agenda est
  * déjà à la bonne place, il garde son identifiant.
  */
-export async function suivreDeplacementExterne(db: SupabaseClient, ev: Evenement, ancien: Rdv, debut: string, fin: string) {
+export async function suivreDeplacementExterne(
+  db: SupabaseClient, ev: Evenement, ancien: Rdv, debut: string, fin: string, opts: { ecrireAgenda?: boolean; type?: string } = {},
+) {
   const { error: e1 } = await db.from("agenda_rdv").update({ statut: "decale" }).eq("id", ancien.id).eq("statut", "confirme");
   if (e1) throw new Refus("interne", e1.message);
   const { data, error } = await db.from("agenda_rdv").insert({
@@ -172,9 +174,9 @@ export async function suivreDeplacementExterne(db: SupabaseClient, ev: Evenement
     throw new Refus(error?.code === "23P01" ? "creneau_pris" : "interne", error?.message);
   }
   await db.from("agenda_rdv").update({ decale_vers: (data as Rdv).id }).eq("id", ancien.id);
-  await journal(db, (data as Rdv).id, "decale_depuis_agenda", { depuis: ancien.id });
+  await journal(db, (data as Rdv).id, opts.type ?? "decale_depuis_agenda", { depuis: ancien.id });
   const { data: h } = await db.from("agenda_hotes").select("hote_id, nom_affiche, email_reponse, fuseau, max_par_jour").eq("hote_id", ancien.hote_id).maybeSingle();
-  await suites(db, "decale", data as Rdv, ev, { ...(h as Hote), priorite: 2, horaire_id: null }, ancien, { sansAgenda: true });
+  await suites(db, "decale", data as Rdv, ev, { ...(h as Hote), priorite: 2, horaire_id: null }, ancien, { sansAgenda: !opts.ecrireAgenda });
   return data as Rdv;
 }
 

@@ -51,6 +51,7 @@ const Dashboard = lazyPage(() => import("./pages/Dashboard"));
 const Leads = lazyPage(() => import("./pages/Leads"));
 const Calls = lazyPage(() => import("./pages/Calls"));
 const MonAgenda = lazyPage(() => import("./pages/agenda/MonAgenda"));
+const Planning = lazyPage(() => import("./pages/agenda/Planning"));
 const PageReservation = lazyPage(() => import("./pages/public/agenda/PagesAgenda").then((m) => ({ default: m.PageReservation })));
 const GestionRendezVous = lazyPage(() => import("./pages/public/agenda/PagesAgenda").then((m) => ({ default: m.GestionRendezVous })));
 const AiguillageRdv = lazyPage(() => import("./pages/public/agenda/PagesAgenda").then((m) => ({ default: m.AiguillageRdv })));
@@ -260,6 +261,7 @@ const FullApp = () => (
                   <Route path="/leads" element={<Leads />} />
                   <Route path="/calls" element={<Calls />} />
                   <Route path="/agenda" element={<MonAgenda />} />
+                  <Route path="/agenda/planning" element={<Planning />} />
                   <Route path="/contacts" element={<Contacts />} />
                   <Route path="/sales" element={<Sales />} />
                   <Route path="/payments" element={<Payments />} />

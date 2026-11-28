@@ -9,6 +9,10 @@
 //   POST { action: "reattribuer", rdv_id, hote_id }   (même heure, autre hôte libre)
 //   POST { action: "annuler", rdv_id, motif? }
 //   POST { action: "hotes", rdv_id }                   → hôtes possibles pour réattribuer
+//   POST { action: "vue", du, au, hote_id? }          → planning : rendez-vous, calls Calendly,
+//        horaires et occupations perso de chaque hôte visible (CEO : tous ; sinon soi)
+//   POST { action: "deplacer_libre", rdv_id, debut }  → glisser-déposer dans le planning :
+//        même hôte, l'heure choisie par l'équipe (refusé seulement s'il chevauche)
 //
 // Session obligatoire. Le CEO agit sur tout ; un membre de l'équipe sur ses
 // propres rendez-vous (et peut réserver pour un prospect sur un agenda où il
@@ -16,8 +20,10 @@
 // ─────────────────────────────────────────────────────────────────────────
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { disponibilites, evenementParCle, hotesDe, type Evenement } from "../_shared/agenda/disponibilites.ts";
-import { annuler, COLONNES_RDV, decaler, Refus, reserver, type Rdv } from "../_shared/agenda/reservation.ts";
+import { disponibilites, evenementParCle, hotesDe, modele, occupe, type Evenement } from "../_shared/agenda/disponibilites.ts";
+import { annuler, COLONNES_RDV, decaler, Refus, reserver, suivreDeplacementExterne, type Rdv } from "../_shared/agenda/reservation.ts";
+import { plagesDuJour } from "../_shared/agenda/calcul.ts";
+import { heureLocale, instantLocal, lendemain } from "../_shared/agenda/fuseau.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -66,14 +72,18 @@ serve(async (req) => {
         }
         const ev = await evenementParCle(db, b.cle);
         if (!ev) return json({ error: "agenda_introuvable" }, 404);
-        const d = await disponibilites(db, ev, Date.now(), { equipe: true });
+        const chez = typeof b.hote_id === "string" ? [b.hote_id] : undefined;
+        const d = await disponibilites(db, ev, Date.now(), { equipe: true, seulement: chez });
         return json({ creneaux: d.creneaux.map((x) => new Date(x).toISOString()) });
       }
 
       case "reserver": {
         const ev = await evenementParCle(db, b.cle);
         if (!ev) return json({ error: "agenda_introuvable" }, 404);
-        if (!p.ceo && !(await hotesDe(db, ev.id)).some((h) => h.hote_id === p.id)) return json({ error: "interdit" }, 403);
+        const hotesEv = await hotesDe(db, ev.id);
+        if (!p.ceo && !hotesEv.some((h) => h.hote_id === p.id)) return json({ error: "interdit" }, 403);
+        const chezHote = typeof b.hote_id === "string" ? b.hote_id : undefined;
+        if (chezHote && !p.ceo && chezHote !== p.id) return json({ error: "interdit" }, 403);
         const debut = Date.parse(b.debut);
         const prenom = texte(b.prenom, 60), email = texte(b.email, 200)?.toLowerCase() ?? null;
         const telephone = texte(b.telephone, 20)?.replace(/[\s.\-()]/g, "") ?? null;
@@ -83,7 +93,7 @@ serve(async (req) => {
         const r = await reserver(db, ev, {
           debut, prenom, nom: texte(b.nom, 80), email, telephone, fuseau: "Europe/Paris", reponses: [], suivi: { src: "equipe" },
           origine: "equipe", creePar: p.id,
-        });
+        }, Date.now(), { chezHote });
         return json({ ok: true, rdv: { id: r.rdv.id, debut: r.rdv.debut, hote: r.hote.nom_affiche } });
       }
 
@@ -110,6 +120,64 @@ serve(async (req) => {
         const r = await decaler(db, t.ev, t.rdv, debut, "equipe", Date.now(), { versHote: versHote ?? undefined });
         await db.from("agenda_journal").insert({ rdv_id: r.rdv.id, type: b.action, details: { par: p.id } });
         return json({ ok: true, rdv: { id: r.rdv.id, debut: r.rdv.debut, hote: r.hote.nom_affiche } });
+      }
+
+      case "deplacer_libre": {
+        const t = await rdvAutorise(db, p, b.rdv_id);
+        if (!t) return json({ error: "rdv_introuvable" }, 404);
+        if (t.rdv.statut !== "confirme") return json({ error: "deja_annule" }, 409);
+        const debut = Date.parse(b.debut);
+        if (!Number.isFinite(debut) || debut < Date.now() - 5 * 60_000) return json({ error: "creneau_invalide" }, 400);
+        const duree = Date.parse(t.rdv.fin) - Date.parse(t.rdv.debut);
+        const r = await suivreDeplacementExterne(db, t.ev, t.rdv, new Date(debut).toISOString(), new Date(debut + duree).toISOString(), { ecrireAgenda: true, type: "deplace_planning" });
+        return json({ ok: true, rdv: { id: r.id, debut: r.debut } });
+      }
+
+      case "vue": {
+        const du = Date.parse(b.du), au = Date.parse(b.au);
+        if (!Number.isFinite(du) || !Number.isFinite(au) || au <= du || au - du > 15 * 86_400_000) return json({ error: "periode" }, 400);
+        let q = db.from("agenda_hotes").select("hote_id, nom_affiche, fuseau").eq("actif", true).order("nom_affiche");
+        if (!p.ceo) q = q.eq("hote_id", p.id);
+        if (p.ceo && typeof b.hote_id === "string") q = q.eq("hote_id", b.hote_id);
+        const { data: hotes } = await q;
+        const ids = (hotes ?? []).map((h) => h.hote_id as string);
+        if (!ids.length) return json({ hotes: [], rdvs: [], calls: [], dispos: [], occupe: [] });
+        const debut = new Date(du).toISOString(), fin = new Date(au).toISOString();
+        const [{ data: rdvs }, { data: calls }, { data: evs }] = await Promise.all([
+          db.from("agenda_rdv").select("id, evenement_id, hote_id, debut, fin, prenom, nom, email, telephone, call_id, visio_url, origine")
+            .in("hote_id", ids).eq("statut", "confirme").lt("debut", fin).gt("fin", debut),
+          db.from("calls").select("id, assigned_to, scheduled_at, duration_minutes, raw_full_name, raw_phone, event_type, calendly_event_id, status")
+            .in("assigned_to", ids).neq("status", "annule").gte("scheduled_at", debut).lt("scheduled_at", fin),
+          db.from("agenda_evenements").select("id, cle, nom"),
+        ]);
+        const nomEv = new Map((evs ?? []).map((e) => [e.id as string, { cle: e.cle as string, nom: e.nom as string }]));
+        // Horaires : union du modèle par défaut et des modèles choisis sur les agendas actifs de l'hôte.
+        const dispos: { hote_id: string; debut: string; fin: string }[] = [];
+        const occ: { hote_id: string; debut: string; fin: string }[] = [];
+        const lisible: Record<string, boolean> = {};
+        await Promise.all(ids.map(async (id) => {
+          const { data: evh } = await db.from("agenda_evenement_hotes").select("horaire_id").eq("hote_id", id).eq("actif", true);
+          const modeles = new Set<string | null>([null, ...(evh ?? []).map((x) => x.horaire_id as string | null)]);
+          for (const hor of modeles) {
+            const m = await modele(db, { hote_id: id, horaire_id: hor }, lendemain(heureLocale(du, "Europe/Paris").date, -1));
+            if (!m) continue;
+            for (let d = heureLocale(du, m.fuseau).date; d <= heureLocale(au, m.fuseau).date; d = lendemain(d)) {
+              for (const pl of plagesDuJour(m, d)) dispos.push({ hote_id: id, debut: new Date(instantLocal(d, pl.debut, m.fuseau)).toISOString(), fin: new Date(instantLocal(d, pl.fin, m.fuseau)).toISOString() });
+            }
+          }
+          try {
+            for (const o of await occupe(db, id, new Date(du), new Date(au))) occ.push({ hote_id: id, debut: new Date(o.debut).toISOString(), fin: new Date(o.fin).toISOString() });
+            lisible[id] = true;
+          } catch {
+            lisible[id] = false;
+          }
+        }));
+        return json({
+          hotes: (hotes ?? []).map((h) => ({ ...h, agenda_lisible: lisible[h.hote_id as string] ?? true })),
+          rdvs: (rdvs ?? []).map((r) => ({ ...r, agenda: nomEv.get(r.evenement_id as string) ?? null })),
+          calls: (calls ?? []).filter((c) => !String(c.calendly_event_id ?? "").startsWith("agenda:")),
+          dispos, occupe: occ,
+        });
       }
 
       case "annuler": {

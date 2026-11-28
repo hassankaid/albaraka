@@ -73,7 +73,7 @@ export async function hotesDe(db: SupabaseClient, evenementId: string): Promise<
     }));
 }
 
-async function modele(db: SupabaseClient, h: Hote, depuis: string) {
+export async function modele(db: SupabaseClient, h: Pick<Hote, "hote_id" | "horaire_id">, depuis: string) {
   let q = db.from("agenda_horaires").select("id, fuseau").eq("hote_id", h.hote_id);
   q = h.horaire_id ? q.eq("id", h.horaire_id) : q.eq("par_defaut", true);
   const { data: hor } = await q.maybeSingle();
@@ -113,7 +113,7 @@ async function pris(db: SupabaseClient, ids: string[], debut: Date, fin: Date, s
 }
 
 /** Créneaux occupés de l'agenda perso (Google ou Microsoft) ; lève si un agenda connecté est illisible. */
-async function occupe(db: SupabaseClient, hoteId: string, debut: Date, fin: Date) {
+export async function occupe(db: SupabaseClient, hoteId: string, debut: Date, fin: Date) {
   const { data: cx } = await db.from("agenda_connexions").select("id, fournisseur, statut, agenda_ecriture").eq("hote_id", hoteId);
   const res: { debut: number; fin: number }[] = [];
   for (const c of (cx ?? []) as (Connexion & { statut: string })[]) {
