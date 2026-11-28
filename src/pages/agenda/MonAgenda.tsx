@@ -37,7 +37,7 @@ const MESSAGES_RETOUR: Record<string, { titre: string; texte: string; ok?: boole
   refus: { titre: "Connexion annulée", texte: "Tu as refusé l'accès dans Google. Rien n'a été enregistré." },
   portees: {
     titre: "Accès incomplet",
-    texte: "Il faut cocher toutes les cases demandées par Google (agenda et disponibilités). Recommence la connexion.",
+    texte: "Il faut cocher toutes les cases demandées par Google (« Tout sélectionner »). Recommence la connexion.",
   },
   erreur: { titre: "La connexion n'a pas abouti", texte: "Recommence dans un instant. Si ça se reproduit, préviens Hassan." },
 };
@@ -158,9 +158,10 @@ export default function MonAgenda() {
       <CardHeader className="pb-3">
         <CardTitle className="text-base">{connexions.length ? "Ajouter un autre compte" : "Connecter mon agenda"}</CardTitle>
         <CardDescription>
-          Pour le moment, seul Google Agenda peut être connecté : ton adresse Gmail et l'agenda qui va avec. Google te
-          demandera l'autorisation ; s'il affiche « Google n'a pas validé cette application », clique sur « Paramètres
-          avancés » puis « Accéder à Al Baraka » : c'est notre propre application, en cours de validation.
+          Pour le moment, seul Google Agenda peut être connecté : ton adresse Gmail et l'agenda qui va avec. Si Google
+          affiche « Google n'a pas validé cette application », c'est normal (notre application est en cours de validation) :
+          clique sur « Paramètres avancés » puis « Accéder à albarakaecosysteme.com (non sécurisé) ». Ensuite, coche
+          « Tout sélectionner » et clique sur « Continuer ».
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap gap-2">
