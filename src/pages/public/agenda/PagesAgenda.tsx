@@ -121,8 +121,9 @@ export function GestionRendezVous() {
     <Cadre titre="Mon rendez-vous" large={mode === "deplacer"}>
       <div style={{ maxWidth: 560, margin: "0 auto", background: "rgba(245,241,230,0.05)", border: "1px solid rgba(201,160,78,0.3)", borderRadius: 18, padding: "20px 20px" }}>
         <div style={{ fontSize: 13, color: OR, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" }}>{g.evenement.nom}</div>
-        <div style={{ fontSize: 20, fontWeight: 700, marginTop: 8, textTransform: "capitalize", textDecoration: annule ? "line-through" : "none" }}>
-          {formatJour(g.rdv.debut, fuseau)} à {formatHeure(g.rdv.debut, fuseau)}
+        <div style={{ fontSize: 20, fontWeight: 700, marginTop: 8, textDecoration: annule ? "line-through" : "none" }}>
+          {/* Majuscule au premier mot seulement (« capitalize » donnait « Mercredi 2 Décembre À 09:30 »). */}
+          {(() => { const t = `${formatJour(g.rdv.debut, fuseau)} à ${formatHeure(g.rdv.debut, fuseau)}`; return t.charAt(0).toUpperCase() + t.slice(1); })()}
         </div>
         <div style={{ color: CREME_DOUX, marginTop: 6, fontSize: 14 }}>
           {g.evenement.duree_min} min · {g.evenement.lieu_type === "telephone" ? "on t'appelle au numéro indiqué" : g.evenement.lieu_type === "zoom" ? "visio Zoom" : ""}
