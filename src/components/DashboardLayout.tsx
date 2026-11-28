@@ -49,6 +49,8 @@ const workingNavItems: NavItem[] = [
   { title: "Mon Dashboard", path: "/dashboard", icon: Home, roles: ["ceo", "collaborateur", "apporteur", "agence"], adminSection: true },
   { title: "Leads", path: "/leads", icon: Users, roles: ["ceo", "collaborateur"], adminSection: true },
   { title: "Mes Calls", path: "/calls", icon: Phone, roles: ["ceo", "collaborateur"], adminSection: true },
+  // Moteur de rendez-vous interne (28/11/2026) : connexion de l'agenda perso.
+  { title: "Mon agenda", path: "/agenda", icon: CalendarDays, roles: ["ceo", "collaborateur"], adminSection: true },
   { title: "Contacts", path: "/contacts", icon: BookUser, roles: ["ceo"], adminSection: true },
   { title: "Mes Ventes", path: "/sales", icon: BadgeEuro, roles: ["ceo", "collaborateur", "apporteur"], adminSection: true },
   { title: "Mes Paiements", path: "/payments", icon: CreditCard, roles: ["ceo", "collaborateur"], adminSection: true },
@@ -105,6 +107,7 @@ const pageTitles: Record<string, string> = {
   "/dashboard": "Mon Dashboard",
   "/leads": "Leads",
   "/calls": "Mes Calls",
+  "/agenda": "Mon agenda",
   "/contacts": "Contacts",
   "/sales": "Mes Ventes",
   "/payments": "Mes Paiements",

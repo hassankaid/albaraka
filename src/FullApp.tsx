@@ -50,6 +50,7 @@ const AlBaraka200Checkout = lazyPage(() => import("./pages/checkout/AlBaraka200C
 const Dashboard = lazyPage(() => import("./pages/Dashboard"));
 const Leads = lazyPage(() => import("./pages/Leads"));
 const Calls = lazyPage(() => import("./pages/Calls"));
+const MonAgenda = lazyPage(() => import("./pages/agenda/MonAgenda"));
 const Contacts = lazyPage(() => import("./pages/Contacts"));
 const Sales = lazyPage(() => import("./pages/Sales"));
 const Payments = lazyPage(() => import("./pages/Payments"));
@@ -250,6 +251,7 @@ const FullApp = () => (
                   <Route path="/dashboard" element={<Dashboard />} />
                   <Route path="/leads" element={<Leads />} />
                   <Route path="/calls" element={<Calls />} />
+                  <Route path="/agenda" element={<MonAgenda />} />
                   <Route path="/contacts" element={<Contacts />} />
                   <Route path="/sales" element={<Sales />} />
                   <Route path="/payments" element={<Payments />} />

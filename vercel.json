@@ -74,6 +74,10 @@
   ],
   "rewrites": [
     {
+      "source": "/agenda/google/retour",
+      "destination": "https://ktvszjzryabjgxyobtyc.supabase.co/functions/v1/agenda-connexion/google/retour"
+    },
+    {
       "source": "/data/mcp",
       "destination": "https://ktvszjzryabjgxyobtyc.supabase.co/functions/v1/connecteur-equipe/mcp"
     },
