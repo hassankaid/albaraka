@@ -1,0 +1,209 @@
+// ─────────────────────────────────────────────────────────────────────────
+// Moteur de rendez-vous : réserver, décaler, annuler (28/11/2026).
+//
+// Le créneau est TOUJOURS recalculé au moment de valider (jamais de confiance
+// dans ce que la page a affiché). La base refuse deux rendez-vous qui se
+// chevauchent chez un même hôte (contrainte agenda_rdv_sans_chevauchement) :
+// si deux prospects valident le même créneau à la même seconde, le second
+// passe à l'hôte libre suivant, ou reçoit « créneau pris ».
+//
+// Après chaque changement, `suites` répercute : agenda perso de l'hôte,
+// CRM (calls), e-mails. Chaque suite est indépendante : une panne de Google
+// n'annule jamais un rendez-vous déjà enregistré (elle est journalisée).
+// ─────────────────────────────────────────────────────────────────────────
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { candidats, disponibilites, type Evenement, type Hote } from "./disponibilites.ts";
+import { choisirHote } from "./repartition.ts";
+import { creerEvenement, jetonAcces, modifierEvenement, supprimerEvenement, type EvenementAgenda } from "../agenda_google.ts";
+
+export type Demande = {
+  debut: number;
+  prenom: string;
+  nom: string | null;
+  email: string;
+  telephone: string | null;
+  fuseau: string | null;
+  reponses: unknown[];
+  suivi: Record<string, unknown>;
+  origine: "prospect" | "equipe";
+  creePar?: string | null;
+  jetonReservation?: string | null;
+};
+
+export type Rdv = {
+  id: string; evenement_id: string; hote_id: string; debut: string; fin: string; statut: string;
+  prenom: string; nom: string | null; email: string; telephone: string | null; fuseau_prospect: string | null;
+  reponses: unknown[]; suivi: Record<string, unknown>; jeton_gestion: string; decale_vers: string | null;
+  connexion_id: string | null; externe_event_id: string | null; call_id: string | null; contact_id: string | null; lead_id: string | null;
+  origine: string; created_at: string;
+};
+
+export const COLONNES_RDV =
+  "id, evenement_id, hote_id, debut, fin, statut, prenom, nom, email, telephone, fuseau_prospect, reponses, suivi, jeton_gestion, decale_vers, connexion_id, externe_event_id, call_id, contact_id, lead_id, origine, created_at";
+
+export class Refus extends Error {
+  constructor(public code: "creneau_pris" | "creneau_invalide" | "aucun_hote" | "deja_annule" | "trop_tard" | "interne", message?: string) {
+    super(message ?? code);
+  }
+}
+
+async function journal(db: SupabaseClient, rdvId: string | null, type: string, details: Record<string, unknown> = {}) {
+  await db.from("agenda_journal").insert({ rdv_id: rdvId, type, details }).then(() => undefined, () => undefined);
+}
+
+/** Pose le rendez-vous chez l'hôte choisi ; en cas de course perdue, essaie le suivant. */
+async function poser(
+  db: SupabaseClient, ev: Evenement, d: Demande, libres: Hote[], prefere?: string | null,
+): Promise<{ rdv: Rdv; hote: Hote; raison: string }> {
+  let restants = [...libres];
+  if (prefere && restants.some((h) => h.hote_id === prefere)) restants = [restants.find((h) => h.hote_id === prefere)!];
+  const tous = await candidats(db, ev, restants);
+  while (restants.length) {
+    const choix = choisirHote(tous.filter((c) => restants.some((h) => h.hote_id === c.id)), ev.repartition);
+    if (!choix) break;
+    const hote = restants.find((h) => h.hote_id === choix.id)!;
+    const { data, error } = await db.from("agenda_rdv").insert({
+      evenement_id: ev.id, hote_id: hote.hote_id,
+      debut: new Date(d.debut).toISOString(), fin: new Date(d.debut + ev.duree_min * 60000).toISOString(),
+      prenom: d.prenom, nom: d.nom, email: d.email, telephone: d.telephone, fuseau_prospect: d.fuseau,
+      reponses: d.reponses, suivi: d.suivi, origine: d.origine, cree_par: d.creePar ?? null,
+      jeton_reservation: d.jetonReservation ?? null,
+    }).select(COLONNES_RDV).single();
+    if (!error && data) return { rdv: data as Rdv, hote, raison: choix.raison };
+    if (error?.code === "23P01") { // chevauchement : quelqu'un vient de prendre ce créneau chez cet hôte
+      restants = restants.filter((h) => h.hote_id !== hote.hote_id);
+      continue;
+    }
+    if (error?.code === "23505") throw new Refus("creneau_pris", "jeton de réservation déjà utilisé");
+    throw new Refus("interne", error?.message);
+  }
+  throw new Refus("creneau_pris");
+}
+
+export async function reserver(db: SupabaseClient, ev: Evenement, d: Demande, maintenant = Date.now()) {
+  const dispo = await disponibilites(db, ev, maintenant);
+  const libres = dispo.hotes.filter((h) => dispo.parHote.get(h.hote_id)?.includes(d.debut));
+  if (!libres.length) throw new Refus(dispo.creneaux.length ? "creneau_pris" : "aucun_hote");
+  const r = await poser(db, ev, d, libres);
+  await journal(db, r.rdv.id, "reserve", { hote: r.hote.hote_id, raison: r.raison, origine: d.origine });
+  await suites(db, "cree", r.rdv, ev, r.hote);
+  return r;
+}
+
+/**
+ * Décaler : un NOUVEAU rendez-vous (historique gardé), l'ancien passe « decale »
+ * et pointe vers le nouveau. Même hôte s'il est libre sur le nouveau créneau,
+ * sinon la répartition normale.
+ */
+export async function decaler(db: SupabaseClient, ev: Evenement, ancien: Rdv, debut: number, par: "prospect" | "equipe", maintenant = Date.now()) {
+  if (ancien.statut !== "confirme") throw new Refus("deja_annule");
+  const dispo = await disponibilites(db, ev, maintenant, { sauf: ancien.id });
+  const libres = dispo.hotes.filter((h) => dispo.parHote.get(h.hote_id)?.includes(debut));
+  if (!libres.length) throw new Refus("creneau_pris");
+  // L'ancien libère sa place avant que le nouveau la prenne (même hôte, créneaux qui se recouvrent).
+  const { error: e1 } = await db.from("agenda_rdv").update({ statut: "decale" }).eq("id", ancien.id).eq("statut", "confirme");
+  if (e1) throw new Refus("interne", e1.message);
+  try {
+    const r = await poser(db, ev, {
+      debut, prenom: ancien.prenom, nom: ancien.nom, email: ancien.email, telephone: ancien.telephone, fuseau: ancien.fuseau_prospect,
+      reponses: ancien.reponses, suivi: ancien.suivi, origine: ancien.origine as "prospect" | "equipe",
+    }, libres, ancien.hote_id);
+    // Le nouveau reprend les liens CRM ; l'ancien pointe vers lui.
+    await db.from("agenda_rdv").update({ contact_id: ancien.contact_id, lead_id: ancien.lead_id }).eq("id", r.rdv.id);
+    await db.from("agenda_rdv").update({ decale_vers: r.rdv.id }).eq("id", ancien.id);
+    await journal(db, r.rdv.id, "decale", { depuis: ancien.id, par, hote: r.hote.hote_id, raison: r.raison });
+    await suites(db, "decale", { ...r.rdv, contact_id: ancien.contact_id, lead_id: ancien.lead_id }, ev, r.hote, ancien);
+    return r;
+  } catch (e) {
+    await db.from("agenda_rdv").update({ statut: "confirme" }).eq("id", ancien.id).eq("statut", "decale").is("decale_vers", null);
+    throw e;
+  }
+}
+
+export async function annuler(db: SupabaseClient, ev: Evenement, rdv: Rdv, par: "prospect" | "hote" | "equipe", motif: string | null) {
+  if (rdv.statut !== "confirme") throw new Refus("deja_annule");
+  const { data, error } = await db.from("agenda_rdv")
+    .update({ statut: "annule", annule_at: new Date().toISOString(), annule_par: par, motif_annulation: motif })
+    .eq("id", rdv.id).eq("statut", "confirme").select(COLONNES_RDV).maybeSingle();
+  if (error) throw new Refus("interne", error.message);
+  if (!data) throw new Refus("deja_annule");
+  await journal(db, rdv.id, "annule", { par, motif });
+  const { data: h } = await db.from("agenda_hotes").select("hote_id, nom_affiche, email_reponse, fuseau, max_par_jour").eq("hote_id", rdv.hote_id).maybeSingle();
+  await suites(db, "annule", data as Rdv, ev, { ...(h as Hote), priorite: 2, horaire_id: null });
+}
+
+// ── Suites ───────────────────────────────────────────────────────────────
+export type Changement = "cree" | "decale" | "annule";
+
+function evenementAgenda(ev: Evenement, rdv: Rdv): EvenementAgenda {
+  const qui = [rdv.prenom, rdv.nom].filter(Boolean).join(" ");
+  const lignes = [
+    `Rendez-vous « ${ev.nom} » pris via Al Baraka.`,
+    rdv.telephone ? `Téléphone : ${rdv.telephone}` : null,
+    `E-mail : ${rdv.email}`,
+    ev.lieu_type === "telephone" ? "Lieu : tu appelles le prospect à l'heure du rendez-vous." : ev.lieu_detail ? `Lieu : ${ev.lieu_detail}` : null,
+  ].filter(Boolean);
+  return {
+    titre: (ev.titre_agenda ?? "{agenda} · {prospect}").replace("{agenda}", ev.nom).replace("{prospect}", qui),
+    description: lignes.join("\n"),
+    debut: new Date(rdv.debut), fin: new Date(rdv.fin),
+    lieu: ev.lieu_type === "telephone" ? rdv.telephone : ev.lieu_detail,
+    rdvId: rdv.id,
+  };
+}
+
+async function accesGoogle(db: SupabaseClient, connexionId: string) {
+  const { data: rt } = await db.rpc("agenda_connexion_jeton", { p_connexion_id: connexionId });
+  if (!rt) throw new Error("jeton absent");
+  return jetonAcces(rt as string);
+}
+
+/** Répercute le changement dans l'agenda perso de l'hôte (Google). */
+async function suiteAgenda(db: SupabaseClient, quoi: Changement, rdv: Rdv, ev: Evenement, ancien?: Rdv) {
+  // Supprimer l'événement de l'ancien rendez-vous (annulation, ou décalage vers un autre hôte).
+  const aRetirer = quoi === "annule" ? rdv : ancien && ancien.hote_id !== rdv.hote_id ? ancien : null;
+  if (aRetirer?.connexion_id && aRetirer.externe_event_id) {
+    const { data: cx } = await db.from("agenda_connexions").select("id, agenda_ecriture").eq("id", aRetirer.connexion_id).maybeSingle();
+    if (cx) {
+      await supprimerEvenement(await accesGoogle(db, cx.id), cx.agenda_ecriture as string, aRetirer.externe_event_id);
+      await journal(db, aRetirer.id, "agenda_supprime", {});
+    }
+  }
+  if (quoi === "annule") return;
+
+  // Même hôte et événement existant : on le déplace (il garde son identifiant).
+  if (ancien && ancien.hote_id === rdv.hote_id && ancien.connexion_id && ancien.externe_event_id) {
+    const { data: cx } = await db.from("agenda_connexions").select("id, agenda_ecriture, statut").eq("id", ancien.connexion_id).maybeSingle();
+    if (cx && cx.statut === "ok") {
+      await modifierEvenement(await accesGoogle(db, cx.id), cx.agenda_ecriture as string, ancien.externe_event_id, evenementAgenda(ev, rdv));
+      await db.from("agenda_rdv").update({ connexion_id: cx.id, externe_event_id: ancien.externe_event_id }).eq("id", rdv.id);
+      await journal(db, rdv.id, "agenda_deplace", {});
+      return;
+    }
+  }
+
+  const { data: cx } = await db.from("agenda_connexions").select("id, agenda_ecriture")
+    .eq("hote_id", rdv.hote_id).eq("fournisseur", "google").eq("statut", "ok").order("created_at").limit(1).maybeSingle();
+  if (!cx) return; // pas d'agenda connecté : l'hôte a l'e-mail (avec .ics) et sa liste dans la plateforme
+  const id = await creerEvenement(await accesGoogle(db, cx.id), cx.agenda_ecriture as string, evenementAgenda(ev, rdv));
+  await db.from("agenda_rdv").update({ connexion_id: cx.id, externe_event_id: id }).eq("id", rdv.id);
+  await journal(db, rdv.id, "agenda_ecrit", {});
+}
+
+/** Branchements suivants (CRM, e-mails) : ajoutés aux lots 5 et 6. */
+export const SUITES_SUPPLEMENTAIRES: ((db: SupabaseClient, quoi: Changement, rdv: Rdv, ev: Evenement, hote: Hote, ancien?: Rdv) => Promise<void>)[] = [];
+
+export async function suites(db: SupabaseClient, quoi: Changement, rdv: Rdv, ev: Evenement, hote: Hote, ancien?: Rdv) {
+  const toutes: [string, () => Promise<void>][] = [
+    ["agenda", () => suiteAgenda(db, quoi, rdv, ev, ancien)],
+    ...SUITES_SUPPLEMENTAIRES.map((f, i) => [`suite_${i}`, () => f(db, quoi, rdv, ev, hote, ancien)] as [string, () => Promise<void>]),
+  ];
+  for (const [nom, f] of toutes) {
+    try {
+      await f();
+    } catch (e) {
+      console.error(`[agenda] suite ${nom} (${quoi}) en échec :`, e);
+      await journal(db, rdv.id, `suite_erreur_${nom}`, { quoi, message: String((e as Error)?.message ?? e) });
+    }
+  }
+}
