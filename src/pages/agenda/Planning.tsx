@@ -273,7 +273,7 @@ export default function Planning() {
               </SheetHeader>
               <div className="mt-4 space-y-3 text-sm">
                 <Badge style={{ background: couleur(choisi.agenda?.cle) }}>{choisi.agenda?.nom}</Badge>
-                <div className="capitalize">{fmt({ weekday: "long", day: "numeric", month: "long" }).format(Date.parse(choisi.debut))} · {fmt({ hour: "2-digit", minute: "2-digit" }).format(Date.parse(choisi.debut))} → {fmt({ hour: "2-digit", minute: "2-digit" }).format(Date.parse(choisi.fin))}</div>
+                <div className="first-letter:uppercase">{fmt({ weekday: "long", day: "numeric", month: "long" }).format(Date.parse(choisi.debut))} · {fmt({ hour: "2-digit", minute: "2-digit" }).format(Date.parse(choisi.debut))} → {fmt({ hour: "2-digit", minute: "2-digit" }).format(Date.parse(choisi.fin))}</div>
                 <div>Avec {vue?.hotes.find((h) => h.hote_id === choisi.hote_id)?.nom_affiche}</div>
                 <div className="space-y-1">
                   {choisi.telephone && (
@@ -351,7 +351,7 @@ function ReserverPour({ info, onFermer, onFait }: { info: { hote: Hote; date: st
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>Réserver pour un prospect · {info.hote.nom_affiche}</DialogTitle></DialogHeader>
         <div className="space-y-3 text-sm">
-          <div className="capitalize text-muted-foreground">{fmt({ weekday: "long", day: "numeric", month: "long" }).format(instantParis(info.date, 720))}</div>
+          <div className="text-muted-foreground first-letter:uppercase">{fmt({ weekday: "long", day: "numeric", month: "long" }).format(instantParis(info.date, 720))}</div>
           {!agendas.length ? <p>Cette personne ne reçoit aucun agenda public.</p> : (
             <select className="h-9 w-full rounded-md border bg-background px-2" value={cle} onChange={(e) => setCle(e.target.value)}>
               <option value="">Choisir l'agenda…</option>
