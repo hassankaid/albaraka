@@ -12,7 +12,7 @@
 // n'annule jamais un rendez-vous déjà enregistré (elle est journalisée).
 // ─────────────────────────────────────────────────────────────────────────
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { candidats, disponibilites, type Evenement, type Hote } from "./disponibilites.ts";
+import { candidats, disponibilites, type Evenement, type Hote, type OptionsDispo } from "./disponibilites.ts";
 import { choisirHote } from "./repartition.ts";
 import { creerEvenement, jetonAcces, modifierEvenement, supprimerEvenement, type EvenementAgenda } from "../agenda_google.ts";
 import { suiteEmails } from "./emails.ts";
@@ -83,7 +83,7 @@ async function poser(
 }
 
 export async function reserver(db: SupabaseClient, ev: Evenement, d: Demande, maintenant = Date.now()) {
-  const dispo = await disponibilites(db, ev, maintenant);
+  const dispo = await disponibilites(db, ev, maintenant, { equipe: d.origine === "equipe" });
   const libres = dispo.hotes.filter((h) => dispo.parHote.get(h.hote_id)?.includes(d.debut));
   if (!libres.length) throw new Refus(dispo.creneaux.length ? "creneau_pris" : "aucun_hote");
   const r = await poser(db, ev, d, libres);
@@ -97,9 +97,13 @@ export async function reserver(db: SupabaseClient, ev: Evenement, d: Demande, ma
  * et pointe vers le nouveau. Même hôte s'il est libre sur le nouveau créneau,
  * sinon la répartition normale.
  */
-export async function decaler(db: SupabaseClient, ev: Evenement, ancien: Rdv, debut: number, par: "prospect" | "equipe", maintenant = Date.now()) {
+export async function decaler(
+  db: SupabaseClient, ev: Evenement, ancien: Rdv, debut: number, par: "prospect" | "equipe", maintenant = Date.now(),
+  opts: { versHote?: string } = {},
+) {
   if (ancien.statut !== "confirme") throw new Refus("deja_annule");
-  const dispo = await disponibilites(db, ev, maintenant, { sauf: ancien.id });
+  const o: OptionsDispo = { sauf: ancien.id, equipe: par === "equipe", seulement: opts.versHote ? [opts.versHote] : undefined };
+  const dispo = await disponibilites(db, ev, maintenant, o);
   const libres = dispo.hotes.filter((h) => dispo.parHote.get(h.hote_id)?.includes(debut));
   if (!libres.length) throw new Refus("creneau_pris");
   // L'ancien libère sa place avant que le nouveau la prenne (même hôte, créneaux qui se recouvrent).
@@ -109,7 +113,7 @@ export async function decaler(db: SupabaseClient, ev: Evenement, ancien: Rdv, de
     const r = await poser(db, ev, {
       debut, prenom: ancien.prenom, nom: ancien.nom, email: ancien.email, telephone: ancien.telephone, fuseau: ancien.fuseau_prospect,
       reponses: ancien.reponses, suivi: ancien.suivi, origine: ancien.origine as "prospect" | "equipe",
-    }, libres, ancien.hote_id);
+    }, libres, opts.versHote ?? ancien.hote_id);
     // Le nouveau reprend les liens CRM et l'identifiant de l'invitation agenda ; l'ancien pointe vers lui.
     await db.from("agenda_rdv").update({
       contact_id: ancien.contact_id, lead_id: ancien.lead_id, uid_ics: ancien.uid_ics, sequence_ics: ancien.sequence_ics,

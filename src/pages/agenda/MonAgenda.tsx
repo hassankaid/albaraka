@@ -19,6 +19,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Switch } from "@/components/ui/switch";
 import { formatDateTime } from "@/lib/formatDate";
 import { CalendarCheck, CalendarX, Loader2, RefreshCw, Unplug } from "lucide-react";
+import HorairesEditeur from "@/components/agenda/HorairesEditeur";
 
 type Connexion = {
   id: string;
@@ -57,6 +58,7 @@ export default function MonAgenda() {
   const [connexions, setConnexions] = useState<Connexion[]>([]);
   const [calendriers, setCalendriers] = useState<Calendrier[]>([]);
   const [agendas, setAgendas] = useState<string[]>([]);
+  const [estHote, setEstHote] = useState(false);
   const [chargement, setChargement] = useState(true);
   const [occupe, setOccupe] = useState<string | null>(null);
   const [retour] = useState(() => params.get("connexion"));
@@ -87,6 +89,8 @@ export default function MonAgenda() {
       .from("agenda_evenement_hotes" as never)
       .select("actif, agenda_evenements(nom)")
       .eq("hote_id", user.id);
+    const { data: h } = await supabase.from("agenda_hotes" as never).select("hote_id").eq("hote_id", user.id).maybeSingle();
+    setEstHote(!!h);
     setAgendas(((ev ?? []) as unknown as { actif: boolean; agenda_evenements: { nom: string } | null }[])
       .filter((x) => x.actif && x.agenda_evenements).map((x) => x.agenda_evenements!.nom));
     setChargement(false);
@@ -221,6 +225,16 @@ export default function MonAgenda() {
               </Card>
             );
           })}
+
+          {estHote && user && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Mes horaires</CardTitle>
+                <CardDescription>Les créneaux proposés aux prospects suivent ces horaires, moins tes rendez-vous perso et ceux déjà pris.</CardDescription>
+              </CardHeader>
+              <CardContent><HorairesEditeur hoteId={user.id} /></CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader className="pb-3">

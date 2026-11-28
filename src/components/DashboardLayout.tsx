@@ -68,6 +68,8 @@ const adminNavItems: NavItem[] = [
   { title: "Commissions", path: "/admin/commissions", icon: Percent, roles: ["ceo"] },
   { title: "Liens de paiement", path: "/admin/payment-links", icon: Link2, roles: ["ceo"] },
   { title: "Conférences", path: "/admin/conferences", icon: Video, roles: ["ceo"] },
+  // Moteur de rendez-vous interne (28/11/2026) : ouverture des agendas (bascule depuis Calendly), réglages, hôtes.
+  { title: "Agendas", path: "/admin/agendas", icon: CalendarDays, roles: ["ceo"] },
   { title: "Site vitrine", path: "/admin/site-vitrine", icon: Globe, roles: ["ceo"] },
   { title: "Factures", path: "/admin/invoices", icon: FileText, roles: ["ceo"] },
   { title: "Contrats clients", path: "/admin/contracts", icon: FileSignature, roles: ["ceo"] },
@@ -127,6 +129,7 @@ const pageTitles: Record<string, string> = {
   "/admin/commissions": "Commissions",
   "/admin/payment-links": "Liens de paiement",
   "/admin/conferences": "Conférences",
+  "/admin/agendas": "Agendas",
   "/admin/site-vitrine": "Site vitrine",
   "/admin/data": "Gestion des données",
   "/admin/scripts": "Gestion des scripts",

@@ -14,6 +14,7 @@ import { AlertTriangle, Save, UserCheck } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { formatDateTime } from "@/lib/formatDate";
 import { Input } from "@/components/ui/input";
+import ActionsRdvAgenda from "@/components/agenda/ActionsRdvAgenda";
 import { aujourdhuiParis } from "@/lib/leadConfig";
 
 type CallEnriched = Tables<"calls_enriched">;
@@ -81,6 +82,10 @@ interface Props {
 }
 
 export default function ProcessCallModal({ call, open, onClose, onSuccess, onOpenContact }: Props) {
+  // Rendez-vous pris par le moteur interne (28/11/2026) : actions dédiées, jamais de changement direct du closer.
+  const rdvAgenda = (call as { calendly_event_id?: string | null } | null)?.calendly_event_id?.startsWith("agenda:")
+    ? (call as { calendly_event_id: string }).calendly_event_id.slice("agenda:".length)
+    : null;
   const { profile: user } = useAuth();
   const { toast } = useToast();
   const [status, setStatus] = useState("");
@@ -266,7 +271,7 @@ export default function ProcessCallModal({ call, open, onClose, onSuccess, onOpe
             <span className="text-muted-foreground">Closer</span>
             <span className="text-foreground flex items-center gap-2">
               {call.assigned_to_name || "—"}
-              {peutConfier && !changement && (
+              {peutConfier && !changement && !rdvAgenda && (
                 <Button
                   type="button"
                   variant="link"
@@ -279,6 +284,10 @@ export default function ProcessCallModal({ call, open, onClose, onSuccess, onOpe
               )}
             </span>
           </div>
+
+          {rdvAgenda && call.status === "planifie" && (
+            <ActionsRdvAgenda rdvId={rdvAgenda} onChange={() => { onSuccess(); onClose(); }} />
+          )}
 
           {changement && (
             <div className="rounded-md border border-border bg-muted/30 p-3 space-y-2">

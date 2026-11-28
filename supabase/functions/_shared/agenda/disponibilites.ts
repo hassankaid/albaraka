@@ -138,11 +138,17 @@ async function occupe(db: SupabaseClient, hoteId: string, debut: Date, fin: Date
 }
 
 /**
+ * `equipe` : action de l'équipe (réserver pour un prospect, déplacer, réattribuer) :
+ * pas de préavis, comme le prévoit le cahier de l'Espace Agenda.
+ */
+export type OptionsDispo = { sauf?: string; seulement?: string[]; equipe?: boolean };
+
+/**
  * Disponibilités d'un agenda maintenant. `sauf` : rendez-vous à ignorer (celui
  * qu'on est en train de décaler). `seulement` : limiter à certains hôtes.
  */
 export async function disponibilites(
-  db: SupabaseClient, ev: Evenement, maintenant = Date.now(), opts: { sauf?: string; seulement?: string[] } = {},
+  db: SupabaseClient, ev: Evenement, maintenant = Date.now(), opts: OptionsDispo = {},
 ): Promise<Dispos> {
   let hotes = await hotesDe(db, ev.id);
   if (opts.seulement) hotes = hotes.filter((h) => opts.seulement!.includes(h.hote_id));
@@ -166,7 +172,7 @@ export async function disponibilites(
       return;
     }
     const calc: HoteCalcul = { id: h.hote_id, modele: m, maxParJour: h.max_par_jour, occupe: perso, rendezVous: occupes.get(h.hote_id) ?? [] };
-    parHote.set(h.hote_id, creneauxDeLHote(calc, regles(ev), maintenant));
+    parHote.set(h.hote_id, creneauxDeLHote(calc, opts.equipe ? { ...regles(ev), preavisMin: 0 } : regles(ev), maintenant));
   }));
 
   const union = new Set<number>();

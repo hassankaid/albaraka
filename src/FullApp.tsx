@@ -110,6 +110,7 @@ const AdminLeadScoring = lazyPage(() => import("./pages/admin/lead-scoring/Admin
 const AdminQuestionnaire = lazyPage(() => import("./pages/admin/questionnaire/AdminQuestionnaire"));
 const RedifConference = lazyPage(() => import("./pages/public/redif/RedifConference"));
 const AdminConferences = lazyPage(() => import("./pages/admin/conferences/AdminConferences"));
+const AdminAgendas = lazyPage(() => import("./pages/admin/agendas/AdminAgendas"));
 const Questionnaire = lazyPage(() => import("./pages/public/questionnaire/Questionnaire"));
 const QuestionnaireEntree = lazyPage(() => import("./pages/public/questionnaire/QuestionnaireEntree"));
 const RdvIntro = lazyPage(() => import("./pages/public/rdv/RdvIntro"));
@@ -266,6 +267,7 @@ const FullApp = () => (
                   <Route path="/admin/commissions" element={<AdminCommissions />} />
                   <Route path="/admin/payment-links" element={<AdminPaymentLinks />} />
                   <Route path="/admin/conferences" element={<AdminConferences />} />
+                  <Route path="/admin/agendas" element={<AdminAgendas />} />
                   <Route path="/admin/site-vitrine" element={<AdminSiteVitrine />} />
                   {/* Studio : banque de vidéos et gestion des scripts, CEO uniquement */}
                   <Route path="/studio/banque" element={<StudioGate ceo><StudioBanque /></StudioGate>} />
