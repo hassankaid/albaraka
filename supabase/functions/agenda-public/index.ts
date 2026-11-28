@@ -47,6 +47,17 @@ async function jetonValide(db: SupabaseClient, ev: Evenement, jeton: unknown): P
   return t;
 }
 
+/** Coordonnées de l'élève qui a payé le coaching (pour pré-remplir le calendrier). */
+async function prefillPaiement(db: SupabaseClient, jeton: string) {
+  const { data: lien } = await db.from("payment_links").select("sale_id").eq("token", jeton).maybeSingle();
+  if (!lien?.sale_id) return null;
+  const { data: vente } = await db.from("sales").select("contacts!sales_contact_id_fkey(full_name, email, phone_normalized)").eq("id", lien.sale_id).maybeSingle();
+  const c = (vente as { contacts?: { full_name?: string; email?: string; phone_normalized?: string } } | null)?.contacts;
+  if (!c) return null;
+  const [prenom, ...reste] = (c.full_name ?? "").trim().split(/\s+/);
+  return { prenom: prenom || null, nom: reste.join(" ") || null, email: c.email ?? null, telephone: c.phone_normalized ?? null };
+}
+
 function suiviPropre(v: unknown): Record<string, unknown> {
   const s = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const res: Record<string, unknown> = {};
@@ -105,8 +116,8 @@ serve(async (req) => {
       case "creneaux": {
         const ev = await evenementParCle(db, b.cle);
         if (!ev || !ev.actif) return json({ error: "agenda_introuvable" }, 404);
-        if (ev.acces === "jeton") await jetonValide(db, ev, b.jeton);
-        if (b.action === "evenement") return json({ evenement: publicEvenement(ev) });
+        const jeton = ev.acces === "jeton" ? await jetonValide(db, ev, b.jeton) : null;
+        if (b.action === "evenement") return json({ evenement: { ...publicEvenement(ev), prefill: jeton ? await prefillPaiement(db, jeton) : null } });
         const d = await disponibilites(db, ev);
         return json({ creneaux: d.creneaux.map((x) => new Date(x).toISOString()) });
       }

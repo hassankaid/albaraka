@@ -73,6 +73,13 @@ export default function ReservationAgenda({ cle, jeton, prefill, onReserve, deca
       if (!decalage) {
         const e = await appelAgenda<{ evenement: EvenementPublic }>({ action: "evenement", cle, jeton });
         setEv(e.evenement);
+        const pf = e.evenement.prefill;
+        if (pf && !prefill) {
+          if (pf.prenom) setPrenom(pf.prenom);
+          if (pf.nom) setNom(pf.nom);
+          if (pf.email) setEmail(pf.email);
+          if (pf.telephone) setTel(pf.telephone);
+        }
       }
       const c = await appelAgenda<{ creneaux: string[] }>(
         decalage ? { action: "creneaux_decalage", jeton_gestion: decalage.jetonGestion } : { action: "creneaux", cle, jeton },

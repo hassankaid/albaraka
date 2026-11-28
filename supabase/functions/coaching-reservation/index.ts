@@ -62,6 +62,14 @@ serve(async (req) => {
     .maybeSingle();
   const contact = (vente as any)?.contacts ?? null;
 
+  // Moteur de rendez-vous interne (28/11/2026) : dès que l'agenda « coaching-individuel »
+  // est ouvert chez nous, le lien de réservation est le nôtre, avec le jeton du paiement
+  // (une seule réservation possible, coordonnées de l'élève pré-remplies par le moteur).
+  const { data: interne } = await supabase.from("agenda_evenements").select("cle").eq("cle", "coaching-individuel").eq("actif", true).maybeSingle();
+  if (interne) {
+    return json({ statut: "pret", url: `https://plateforme.albarakaecosysteme.com/reserver/coaching-individuel?jeton=${encodeURIComponent(token)}` });
+  }
+
   if (lien.reservation_url) return json({ statut: "pret", url: avecEleve(lien.reservation_url, contact) });
 
   const { data: offre } = await supabase

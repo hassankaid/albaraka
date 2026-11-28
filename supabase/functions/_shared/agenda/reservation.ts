@@ -15,6 +15,8 @@ import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { candidats, disponibilites, type Evenement, type Hote } from "./disponibilites.ts";
 import { choisirHote } from "./repartition.ts";
 import { creerEvenement, jetonAcces, modifierEvenement, supprimerEvenement, type EvenementAgenda } from "../agenda_google.ts";
+import { suiteEmails } from "./emails.ts";
+import { suiteCrm } from "./crm.ts";
 
 export type Demande = {
   debut: number;
@@ -35,11 +37,11 @@ export type Rdv = {
   prenom: string; nom: string | null; email: string; telephone: string | null; fuseau_prospect: string | null;
   reponses: unknown[]; suivi: Record<string, unknown>; jeton_gestion: string; decale_vers: string | null;
   connexion_id: string | null; externe_event_id: string | null; call_id: string | null; contact_id: string | null; lead_id: string | null;
-  origine: string; created_at: string;
+  origine: string; created_at: string; uid_ics: string; sequence_ics: number; jeton_reservation: string | null;
 };
 
 export const COLONNES_RDV =
-  "id, evenement_id, hote_id, debut, fin, statut, prenom, nom, email, telephone, fuseau_prospect, reponses, suivi, jeton_gestion, decale_vers, connexion_id, externe_event_id, call_id, contact_id, lead_id, origine, created_at";
+  "id, evenement_id, hote_id, debut, fin, statut, prenom, nom, email, telephone, fuseau_prospect, reponses, suivi, jeton_gestion, decale_vers, connexion_id, externe_event_id, call_id, contact_id, lead_id, origine, created_at, uid_ics, sequence_ics, jeton_reservation";
 
 export class Refus extends Error {
   constructor(public code: "creneau_pris" | "creneau_invalide" | "aucun_hote" | "deja_annule" | "trop_tard" | "interne", message?: string) {
@@ -108,11 +110,17 @@ export async function decaler(db: SupabaseClient, ev: Evenement, ancien: Rdv, de
       debut, prenom: ancien.prenom, nom: ancien.nom, email: ancien.email, telephone: ancien.telephone, fuseau: ancien.fuseau_prospect,
       reponses: ancien.reponses, suivi: ancien.suivi, origine: ancien.origine as "prospect" | "equipe",
     }, libres, ancien.hote_id);
-    // Le nouveau reprend les liens CRM ; l'ancien pointe vers lui.
-    await db.from("agenda_rdv").update({ contact_id: ancien.contact_id, lead_id: ancien.lead_id }).eq("id", r.rdv.id);
+    // Le nouveau reprend les liens CRM et l'identifiant de l'invitation agenda ; l'ancien pointe vers lui.
+    await db.from("agenda_rdv").update({
+      contact_id: ancien.contact_id, lead_id: ancien.lead_id, uid_ics: ancien.uid_ics, sequence_ics: ancien.sequence_ics,
+      jeton_reservation: ancien.jeton_reservation,
+    }).eq("id", r.rdv.id);
     await db.from("agenda_rdv").update({ decale_vers: r.rdv.id }).eq("id", ancien.id);
     await journal(db, r.rdv.id, "decale", { depuis: ancien.id, par, hote: r.hote.hote_id, raison: r.raison });
-    await suites(db, "decale", { ...r.rdv, contact_id: ancien.contact_id, lead_id: ancien.lead_id }, ev, r.hote, ancien);
+    await suites(db, "decale", {
+      ...r.rdv, contact_id: ancien.contact_id, lead_id: ancien.lead_id, uid_ics: ancien.uid_ics, sequence_ics: ancien.sequence_ics,
+      jeton_reservation: ancien.jeton_reservation,
+    }, ev, r.hote, ancien);
     return r;
   } catch (e) {
     await db.from("agenda_rdv").update({ statut: "confirme" }).eq("id", ancien.id).eq("statut", "decale").is("decale_vers", null);
@@ -190,13 +198,26 @@ async function suiteAgenda(db: SupabaseClient, quoi: Changement, rdv: Rdv, ev: E
   await journal(db, rdv.id, "agenda_ecrit", {});
 }
 
-/** Branchements suivants (CRM, e-mails) : ajoutés aux lots 5 et 6. */
-export const SUITES_SUPPLEMENTAIRES: ((db: SupabaseClient, quoi: Changement, rdv: Rdv, ev: Evenement, hote: Hote, ancien?: Rdv) => Promise<void>)[] = [];
+async function hoteDe(db: SupabaseClient, id: string): Promise<Hote | null> {
+  const { data } = await db.from("agenda_hotes").select("hote_id, nom_affiche, email_reponse, fuseau, max_par_jour").eq("hote_id", id).maybeSingle();
+  return data ? { ...(data as Omit<Hote, "priorite" | "horaire_id">), priorite: 2, horaire_id: null } : null;
+}
 
 export async function suites(db: SupabaseClient, quoi: Changement, rdv: Rdv, ev: Evenement, hote: Hote, ancien?: Rdv) {
+  // Décalé vers un autre hôte : l'ancien hôte reçoit une annulation, le nouveau un « nouveau rendez-vous ».
+  const ancienHote = quoi === "decale" && ancien && ancien.hote_id !== rdv.hote_id ? await hoteDe(db, ancien.hote_id) : null;
   const toutes: [string, () => Promise<void>][] = [
     ["agenda", () => suiteAgenda(db, quoi, rdv, ev, ancien)],
-    ...SUITES_SUPPLEMENTAIRES.map((f, i) => [`suite_${i}`, () => f(db, quoi, rdv, ev, hote, ancien)] as [string, () => Promise<void>]),
+    ["crm", () => suiteCrm(db, quoi, rdv, ev, hote, ancien)],
+    ["emails", async () => {
+      if (ancienHote) {
+        await suiteEmails(db, "annule", { ...ancien!, uid_ics: rdv.uid_ics }, ev, ancienHote, undefined, { seulementHote: true });
+        await suiteEmails(db, "cree", rdv, ev, hote, undefined, { seulementHote: true });
+        await suiteEmails(db, "decale", rdv, ev, hote, ancien, { seulementProspect: true });
+      } else {
+        await suiteEmails(db, quoi, rdv, ev, hote, ancien);
+      }
+    }],
   ];
   for (const [nom, f] of toutes) {
     try {

@@ -13,6 +13,8 @@ export type EvenementPublic = {
   lieu_detail: string | null;
   question_telephone: string;
   acces: "public" | "jeton";
+  /** Coaching payé : coordonnées de l'élève, pour pré-remplir. */
+  prefill?: { prenom: string | null; nom: string | null; email: string | null; telephone: string | null } | null;
 };
 
 export type RdvPublic = { debut: string; fin: string; hote: string | null; jeton_gestion: string; statut?: string; prenom?: string };
