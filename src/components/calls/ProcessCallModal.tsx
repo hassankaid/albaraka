@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { ReponsesPostConf } from "@/components/leads/ReponsesPostConf";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
@@ -332,6 +333,9 @@ export default function ProcessCallModal({ call, open, onClose, onSuccess, onOpe
             </div>
           )}
         </div>
+
+        {/* Formulaire post-conférence v2 (28/11/2026) : réponses du prospect */}
+        <ReponsesPostConf email={call.contact_email} telephone={call.contact_phone} />
 
         <Separator />
 

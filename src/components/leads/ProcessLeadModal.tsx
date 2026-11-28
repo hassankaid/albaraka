@@ -41,6 +41,7 @@ import { STATUT_RELANCE } from "@/lib/relances";
 import { estAds, useCanaux } from "@/lib/leadSources";
 import { delaiTraitement } from "@/lib/delaiTraitement";
 import { BadgeHorsZone } from "@/components/leads/HorsZone";
+import { ReponsesPostConf } from "@/components/leads/ReponsesPostConf";
 
 export { LEAD_STATUS_COLORS, LEAD_STATUS_LABELS };
 
@@ -419,6 +420,9 @@ export default function ProcessLeadModal({ lead, open, onClose, onSuccess, onOpe
             <Separator />
           </>
         )}
+
+        {/* Formulaire post-conférence v2 (28/11/2026) : réponses visibles par le closer */}
+        <ReponsesPostConf email={lead.raw_email || lead.contact_email} telephone={lead.raw_phone || lead.contact_phone} />
 
         {/* Section 3: Status change */}
         <div className="space-y-2">

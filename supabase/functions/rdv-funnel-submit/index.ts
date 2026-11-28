@@ -21,6 +21,14 @@
 //     -> Idempotent : si deja qualified ou booked, retourne ok sans changer.
 //     -> Retourne { ok: true, already_qualified?: true }.
 //
+//   POST { action: "reponse", version: 2, lead_id, question (1..7), valeur }
+//     (28/11/2026, formulaire post-conférence v2 du cahier de Sidali)
+//     -> Enregistre la réponse dans rdv_funnel_leads.reponses, met à jour
+//        l'étape atteinte et l'heure de la dernière activité.
+//     -> Q6 : applique le seuil de budget (jamais envoyé au navigateur) et
+//        retourne { suite: "continuer" | "refus" }.
+//     -> Q7 : passe le lead « qualified ».
+//
 //   POST { action: "rappel", lead_id, question_index (2|5) }   (22/11/2026)
 //     -> « Être rappelé(e) » apres un « Non » a la question 2 ou 5 : la
 //        fonction SQL rdv_demande_rappel transmet la demande au CRM.
@@ -65,6 +73,8 @@ function extractClientIp(req: Request): string | null {
 const EMAIL_RX = /^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/;
 const E164_RX = /^\+[1-9]\d{6,14}$/;
 const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+import { evaluerReponse } from "./evaluer.ts";
 
 // ─────────────────────────────────────────────────────────────────────────
 // Journal du consentement à la prospection (RGPD art. 7, cahier des charges §5).
@@ -151,9 +161,17 @@ Deno.serve(async (req) => {
         page: typeof body?.page === "string" ? body.page.slice(0, 200) : null,
       });
 
+      const page = typeof body?.page === "string" ? body.page : "";
+      const v2 = Number(body?.version) === 2;
       const { data: inserted, error: insertErr } = await supabase
         .from("rdv_funnel_leads")
         .insert({
+          ...(v2 ? {
+            formulaire_version: 2,
+            parcours: page.startsWith("/rdv-rediffusion") ? "rediffusion" : "standard",
+            etape: "coordonnees",
+            derniere_activite_at: new Date().toISOString(),
+          } : {}),
           first_name: firstName,
           last_name: lastName,
           email,
@@ -302,6 +320,48 @@ Deno.serve(async (req) => {
       }
 
       return json({ ok: true });
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // ACTION : reponse — formulaire post-conférence v2 (28/11/2026)
+    // ─────────────────────────────────────────────────────────────────────
+    if (action === "reponse") {
+      const leadId = String(body?.lead_id || "").trim();
+      const question = Number(body?.question);
+      if (!leadId || !UUID_RX.test(leadId)) return json({ error: "invalid_lead_id" }, 400);
+      if (!Number.isInteger(question) || question < 1 || question > 7) return json({ error: "invalid_question" }, 400);
+
+      const res = evaluerReponse(question, body?.valeur);
+      if ("erreur" in res) return json({ error: res.erreur }, 400);
+
+      const { data: leadRow, error: leadErr } = await supabase
+        .from("rdv_funnel_leads")
+        .select("id, status, reponses, formulaire_version")
+        .eq("id", leadId)
+        .maybeSingle();
+      if (leadErr) return json({ error: "internal" }, 500);
+      if (!leadRow) return json({ error: "lead_not_found" }, 404);
+      if (leadRow.formulaire_version !== 2) return json({ error: "wrong_version" }, 400);
+      // Une fois réservé, plus rien ne bouge (le déclencheur des calls a la main)
+      if (leadRow.status === "booked") return json({ ok: true, suite: res.suite });
+
+      const maintenant = new Date().toISOString();
+      const maj: Record<string, unknown> = {
+        reponses: { ...(leadRow.reponses ?? {}), [`q${question}`]: res.valeur },
+        etape: res.etape,
+        derniere_activite_at: maintenant,
+        updated_at: maintenant,
+      };
+      if (res.statut === "disqualified") { maj.status = "disqualified"; maj.disqualified_at_question = question; }
+      else if (res.statut === "qualified") { maj.status = "qualified"; maj.qualified_at = maintenant; maj.disqualified_at_question = null; }
+      else if (leadRow.status === "disqualified") { maj.status = "coords_only"; maj.disqualified_at_question = null; }
+
+      const { error: updErr } = await supabase.from("rdv_funnel_leads").update(maj).eq("id", leadId);
+      if (updErr) {
+        console.error("[rdv-funnel-submit] reponse update error", updErr);
+        return json({ error: "update_failed" }, 500);
+      }
+      return json({ ok: true, suite: res.suite });
     }
 
     // ─────────────────────────────────────────────────────────────────────

@@ -5,6 +5,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { Tables } from "@/integrations/supabase/types";
 import MesFollowUps from "@/components/calls/MesFollowUps";
+import ARappelerAujourdhui, { useARappeler } from "@/components/calls/ARappelerAujourdhui";
 import { anyPhoneMatches } from "@/lib/phoneSearch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -80,6 +81,8 @@ const BASE_TABS = [
 const MES_CALLS_TAB = { value: "mes_calls", label: "Mes calls" } as const;
 // Follow-up (22/11/2026, demande de Sabrina) : calls « Follow up » + suivis sans RDV, triés par date
 const FOLLOW_UP_TAB = { value: "mes_follow_up", label: "Mes follow-up" } as const;
+// Formulaire post-conférence v2 (28/11/2026)
+const A_RAPPELER_TAB = { value: "a_rappeler", label: "À rappeler aujourd'hui" } as const;
 
 const PAGE_SIZE = 50;
 
@@ -90,6 +93,8 @@ export default function Calls() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState("aujourdhui");
+  const { data: aRappeler } = useARappeler();
+  const nbARappeler = aRappeler?.length ?? 0;
   const userTz = profile?.timezone || "Europe/Paris";
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
@@ -249,10 +254,26 @@ export default function Calls() {
         </Button>
       </div>
 
+      {nbARappeler > 0 && tab !== "a_rappeler" && (
+        <button
+          type="button"
+          data-testid="bandeau-a-rappeler"
+          onClick={() => setTab("a_rappeler")}
+          className="flex w-full items-center gap-3 rounded-lg border border-red-400/60 bg-red-500/15 px-4 py-2.5 text-left hover:bg-red-500/25 transition-colors"
+        >
+          <Phone className="h-4 w-4 shrink-0 text-red-300" />
+          <span className="text-sm text-red-100">
+            <strong>{nbARappeler} {nbARappeler > 1 ? "personnes à rappeler" : "personne à rappeler"} aujourd'hui</strong>
+            {" "}: formulaire post-conférence rempli sans réserver de créneau.
+          </span>
+          <span className="ml-auto text-xs font-medium text-red-200 underline underline-offset-2">Voir la liste</span>
+        </button>
+      )}
+
       {/* Tabs + filters row */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center bg-card border border-border rounded-lg p-0.5">
-          {[...BASE_TABS, ...(isCeo ? [MES_CALLS_TAB] : []), FOLLOW_UP_TAB].map((t) => (
+          {[...BASE_TABS, ...(isCeo ? [MES_CALLS_TAB] : []), FOLLOW_UP_TAB, A_RAPPELER_TAB].map((t) => (
             <button
               key={t.value}
               onClick={() => setTab(t.value)}
@@ -264,6 +285,9 @@ export default function Calls() {
             >
               {t.label}
               {t.value === "aujourdhui" ? ` (${counts.today})` : ""}
+              {t.value === "a_rappeler" && nbARappeler > 0 && (
+                <span className="ml-1.5 inline-flex min-w-[18px] justify-center rounded-full bg-red-500 px-1.5 text-[10px] font-bold text-white">{nbARappeler}</span>
+              )}
             </button>
           ))}
         </div>
@@ -302,7 +326,9 @@ export default function Calls() {
       </div>
 
       {/* Table */}
-      {tab === "mes_follow_up" ? (
+      {tab === "a_rappeler" ? (
+        <ARappelerAujourdhui voirCloser={isCeo} />
+      ) : tab === "mes_follow_up" ? (
         <MesFollowUps
           calls={mesFollowUpCalls}
           onTraiterCall={(c) => setProcessCall(c)}

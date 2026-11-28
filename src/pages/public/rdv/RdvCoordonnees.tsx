@@ -12,6 +12,7 @@
 // /rdv-rediffusion suit exactement les mêmes étapes sous son propre
 // préfixe (cf. baseCourante / RDV_CALENDLY dans rdvShared).
 
+import { VERSION_FORMULAIRE } from "./formulaireV2";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -67,6 +68,7 @@ export default function RdvCoordonnees() {
       }>("rdv-funnel-submit", {
         body: {
           action: "coords",
+          version: VERSION_FORMULAIRE,
           first_name: firstName.trim(),
           last_name: lastName.trim(),
           email: email.trim().toLowerCase(),

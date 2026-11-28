@@ -14,6 +14,7 @@ import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import logo from "@/assets/al-baraka-logo-v2.png";
 import { THEME, baseCourante, clearStoredLeadId } from "./rdvShared";
+import { ACCUEIL } from "./formulaireV2";
 
 export default function RdvIntro() {
   const navigate = useNavigate();
@@ -97,7 +98,7 @@ export default function RdvIntro() {
             lineHeight: 1.25,
           }}
         >
-          Avant de réserver, quelques questions.
+          {ACCUEIL.titre}
         </h1>
 
         <p
@@ -111,10 +112,7 @@ export default function RdvIntro() {
             marginInline: "auto",
           }}
         >
-          Nous cherchons sincèrement à vous aider à devenir libre, mais pour ce
-          faire nous avons besoin de votre sérieux afin de vous emmener jusqu'au
-          résultat. Je vous laisse répondre à ces quelques questions avant le
-          rendez-vous.
+          {ACCUEIL.texte}
         </p>
 
         <button
@@ -156,7 +154,7 @@ export default function RdvIntro() {
             letterSpacing: "0.04em",
           }}
         >
-          Durée 20 secondes
+          {ACCUEIL.duree}
         </div>
       </div>
 

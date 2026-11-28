@@ -15,10 +15,9 @@
 //     apres 2.5s (contourne X-Frame-Options)
 
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import { Loader2, AlertTriangle, Calendar } from "lucide-react";
-import { useLienRdv } from "@/components/agenda/agendaApi";
+import { Loader2, AlertTriangle } from "lucide-react";
 import { VideoPlayer } from "@/components/training/VideoPlayer";
 
 // Sprint S5 (17/05/2026) : on reutilise le composant <VideoPlayer/> du module
@@ -408,7 +407,8 @@ function ReplayPage({
   replayUrl: string;
   calendlyUrl: string;
 }) {
-  const [showConfirm, setShowConfirm] = useState(false);
+  // 28/11/2026 : « J'ai terminé » mène au formulaire post-conférence v2.
+  const navigate = useNavigate();
   // Sprint S5 : canFinish passe a true quand VideoPlayer fire onNearEnd
   // (95% de la vraie duree de la video, calculee par le SDK).
   const [canFinish, setCanFinish] = useState(false);
@@ -451,7 +451,7 @@ function ReplayPage({
       <button
         type="button"
         disabled={!canFinish}
-        onClick={() => setShowConfirm(true)}
+        onClick={() => navigate("/rdv-rediffusion")}
         className="redif-btn redif-btn-primary redif-btn-full"
       >
         <span>
@@ -466,177 +466,13 @@ function ReplayPage({
         Le bouton se débloque automatiquement à 95 % de la rediffusion.
       </p>
 
-      {showConfirm && (
-        <ConfirmModal calendlyUrl={calendlyUrl} onClose={() => setShowConfirm(false)} />
-      )}
+
     </div>
   );
 }
 
-// ─── ConfirmModal : 2 cases + CTA Calendly ───────────────────────────────
-
-function ConfirmModal({
-  calendlyUrl,
-  onClose,
-}: {
-  calendlyUrl: string;
-  onClose: () => void;
-}) {
-  const [checkedPrice, setCheckedPrice] = useState(false);
-  const [checkedJoin, setCheckedJoin] = useState(false);
-  const canReserve = checkedPrice && checkedJoin;
-  // Moteur de rendez-vous interne (28/11/2026) : son agenda dès qu'il est ouvert.
-  const lien = useLienRdv(calendlyUrl) ?? calendlyUrl;
-
-  function reserve() {
-    if (!canReserve) return;
-    window.open(lien, "_blank", "noopener,noreferrer");
-  }
-
-  return (
-    <div
-      role="dialog"
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(8,8,8,0.85)",
-        backdropFilter: "blur(6px)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 24,
-        zIndex: 100,
-        animation: "redif-fade 0.3s ease",
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        style={{
-          background: THEME.bgCard,
-          border: `1px solid ${THEME.line}`,
-          borderRadius: 4,
-          padding: "36px 30px",
-          maxWidth: 520,
-          width: "100%",
-          boxShadow: "0 40px 100px -20px rgba(0,0,0,0.8)",
-          position: "relative",
-        }}
-      >
-        <div
-          style={{
-            fontSize: 11,
-            letterSpacing: "0.4em",
-            color: THEME.gold,
-            textTransform: "uppercase",
-            fontWeight: 600,
-            marginBottom: 14,
-            display: "flex",
-            alignItems: "center",
-            gap: 12,
-          }}
-        >
-          <span style={{ width: 24, height: 1, background: THEME.gold }} />
-          Confirmation
-        </div>
-        <h2
-          style={{
-            fontFamily: '"Crimson Pro", Georgia, serif',
-            fontWeight: 400,
-            fontSize: 26,
-            color: THEME.text,
-            marginBottom: 24,
-            lineHeight: 1.2,
-          }}
-        >
-          Avant de réserver votre <em style={{ fontStyle: "italic", color: THEME.gold }}>appel</em>
-        </h2>
-        <p style={{ color: THEME.textSoft, fontSize: 14, lineHeight: 1.6, marginBottom: 18 }}>
-          Merci de confirmer les deux points suivants :
-        </p>
-
-        <label
-          style={{
-            display: "flex",
-            alignItems: "flex-start",
-            gap: 12,
-            padding: "14px 16px",
-            background: THEME.bgSoft,
-            border: `1px solid ${checkedPrice ? THEME.gold : THEME.line}`,
-            borderRadius: 4,
-            marginBottom: 12,
-            cursor: "pointer",
-            transition: "border-color 0.3s",
-          }}
-        >
-          <input
-            type="checkbox"
-            checked={checkedPrice}
-            onChange={(e) => setCheckedPrice(e.target.checked)}
-            style={{ marginTop: 3, accentColor: THEME.gold, cursor: "pointer" }}
-          />
-          <span style={{ fontSize: 14, color: THEME.text, lineHeight: 1.5 }}>
-            J'ai pris connaissance du <strong style={{ color: THEME.goldBright }}>prix de l'accompagnement</strong> présenté durant la conférence.
-          </span>
-        </label>
-
-        <label
-          style={{
-            display: "flex",
-            alignItems: "flex-start",
-            gap: 12,
-            padding: "14px 16px",
-            background: THEME.bgSoft,
-            border: `1px solid ${checkedJoin ? THEME.gold : THEME.line}`,
-            borderRadius: 4,
-            marginBottom: 24,
-            cursor: "pointer",
-            transition: "border-color 0.3s",
-          }}
-        >
-          <input
-            type="checkbox"
-            checked={checkedJoin}
-            onChange={(e) => setCheckedJoin(e.target.checked)}
-            style={{ marginTop: 3, accentColor: THEME.gold, cursor: "pointer" }}
-          />
-          <span style={{ fontSize: 14, color: THEME.text, lineHeight: 1.5 }}>
-            Je confirme mon souhait de <strong style={{ color: THEME.goldBright }}>rejoindre l'écosystème AL BARAKA</strong> et je souhaite échanger avec un coach.
-          </span>
-        </label>
-
-        <button
-          type="button"
-          disabled={!canReserve}
-          onClick={reserve}
-          className="redif-btn redif-btn-primary redif-btn-full"
-        >
-          <Calendar size={16} />
-          <span>Réserver mon appel avec un coach</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onClose}
-          style={{
-            marginTop: 16,
-            background: "transparent",
-            border: "none",
-            color: THEME.textMute,
-            fontSize: 12,
-            cursor: "pointer",
-            display: "block",
-            margin: "16px auto 0",
-            padding: 6,
-          }}
-        >
-          Annuler
-        </button>
-      </div>
-    </div>
-  );
-}
+// La fenêtre « 2 cases » (prix + souhait) a été remplacée le 28/11/2026 par le
+// formulaire post-conférence v2 (/rdv-rediffusion), commun avec la conférence.
 
 // ─── Styles globaux (CSS inline) ─────────────────────────────────────────
 

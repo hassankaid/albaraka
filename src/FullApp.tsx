@@ -117,7 +117,7 @@ const Questionnaire = lazyPage(() => import("./pages/public/questionnaire/Questi
 const QuestionnaireEntree = lazyPage(() => import("./pages/public/questionnaire/QuestionnaireEntree"));
 const RdvIntro = lazyPage(() => import("./pages/public/rdv/RdvIntro"));
 const RdvCoordonnees = lazyPage(() => import("./pages/public/rdv/RdvCoordonnees"));
-const RdvQuestions = lazyPage(() => import("./pages/public/rdv/RdvQuestions"));
+const RdvQuestions = lazyPage(() => import("./pages/public/rdv/RdvFormulaire"));
 const RdvDisqualification = lazyPage(() => import("./pages/public/rdv/RdvDisqualification"));
 const RdvCalendly = lazyPage(() => import("./pages/public/rdv/RdvCalendly"));
 const CoachingCalendar = lazyPage(() => import("./pages/coaching/CoachingCalendar"));
