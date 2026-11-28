@@ -16,11 +16,11 @@ const OR = "#C9A04E";
 const CREME = "#F5F1E6";
 const CREME_DOUX = "rgba(245,241,230,0.66)";
 
-function Cadre({ titre, children }: { titre: string; children: React.ReactNode }) {
+function Cadre({ titre, children, large }: { titre: string; children: React.ReactNode; large?: boolean }) {
   useEffect(() => { document.title = `${titre} — Al Baraka`; }, [titre]);
   return (
     <div style={{ minHeight: "100vh", background: FOND, color: CREME, fontFamily: "'Poppins', system-ui, sans-serif", padding: "36px 16px 60px" }}>
-      <div style={{ maxWidth: 560, margin: "0 auto" }}>
+      <div style={{ maxWidth: large ? 1060 : 560, margin: "0 auto" }}>
         <div style={{ textAlign: "center", letterSpacing: "0.3em", fontSize: 13, color: OR, fontWeight: 600 }}>AL BARAKA</div>
         <h1 style={{ textAlign: "center", fontSize: 26, margin: "14px 0 24px", fontWeight: 700 }}>{titre}</h1>
         {children}
@@ -46,7 +46,7 @@ export function PageReservation() {
     );
   }
   return (
-    <Cadre titre="Prendre rendez-vous">
+    <Cadre titre="Prendre rendez-vous" large>
       <ReservationAgenda cle={cle} jeton={jeton} onReserve={(r, redirection) => { if (!redirection) setFait(r); }} />
     </Cadre>
   );
@@ -94,8 +94,8 @@ export function GestionRendezVous() {
   const annule = g.rdv.statut === "annule";
 
   return (
-    <Cadre titre="Mon rendez-vous">
-      <div style={{ background: "rgba(245,241,230,0.05)", border: "1px solid rgba(201,160,78,0.3)", borderRadius: 18, padding: "20px 20px" }}>
+    <Cadre titre="Mon rendez-vous" large={mode === "deplacer"}>
+      <div style={{ maxWidth: 560, margin: "0 auto", background: "rgba(245,241,230,0.05)", border: "1px solid rgba(201,160,78,0.3)", borderRadius: 18, padding: "20px 20px" }}>
         <div style={{ fontSize: 13, color: OR, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" }}>{g.evenement.nom}</div>
         <div style={{ fontSize: 20, fontWeight: 700, marginTop: 8, textTransform: "capitalize", textDecoration: annule ? "line-through" : "none" }}>
           {formatJour(g.rdv.debut, fuseau)} à {formatHeure(g.rdv.debut, fuseau)}

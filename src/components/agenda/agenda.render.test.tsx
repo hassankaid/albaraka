@@ -81,6 +81,7 @@ describe("parcours de réservation", () => {
     await screen.findByText("VSL");
     const heure = await screen.findByRole("button", { name: /10:15/ });
     fireEvent.click(heure);
+    fireEvent.click(screen.getByRole("button", { name: /Suivant/ }));
     fireEvent.click(screen.getByRole("button", { name: "Confirmer le rendez-vous" }));
     await waitFor(() => expect(appels.some((a) => a.action === "reserver")).toBe(true));
     const r = appels.find((a) => a.action === "reserver")!;
@@ -91,6 +92,7 @@ describe("parcours de réservation", () => {
   it("refuse un e-mail invalide sans rien envoyer", async () => {
     render(<ReservationAgenda cle="vsl" prefill={{ prenom: "Yanis", email: "pas-un-email", telephone: "+33612345678" }} />);
     fireEvent.click(await screen.findByRole("button", { name: /10:00/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Suivant/ }));
     fireEvent.click(screen.getByRole("button", { name: "Confirmer le rendez-vous" }));
     expect(await screen.findByText(/e-mail ne semble pas valide/)).toBeTruthy();
     expect(appels.some((a) => a.action === "reserver")).toBe(false);
@@ -102,6 +104,7 @@ describe("parcours de réservation", () => {
       : c.action === "evenement" ? { status: 200, body: { evenement: EV } } : { status: 200, body: { creneaux: CRENEAUX } });
     render(<ReservationAgenda cle="vsl" prefill={{ prenom: "Yanis", email: "yanis@exemple.fr", telephone: "+33612345678" }} />);
     fireEvent.click(await screen.findByRole("button", { name: /10:00/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Suivant/ }));
     fireEvent.click(screen.getByRole("button", { name: "Confirmer le rendez-vous" }));
     expect(await screen.findByText(/vient d'être pris/)).toBeTruthy();
     await waitFor(() => expect(appels.filter((a) => a.action === "creneaux").length).toBe(2));
