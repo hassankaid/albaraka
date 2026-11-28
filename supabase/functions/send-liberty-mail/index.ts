@@ -42,8 +42,13 @@ const CAMPAIGN_SLUG = "tunnel_liberty";
 
 /** La page qui porte la vidéo — et l'agenda juste en dessous. */
 const LIEN_VSL = "https://event.albarakaecosysteme.com/liberty/merci";
-/** L'agenda seul, pour les messages qui demandent explicitement de réserver. */
-const LIEN_CALENDLY = "https://calendly.com/d/dv7b-mbd-5zk/liberty";
+/**
+ * L'agenda seul, pour les messages qui demandent explicitement de réserver.
+ * Lien PERMANENT sur notre domaine (28/11/2026) : Calendly tant que l'agenda
+ * Liberty n'est pas ouvert dans le moteur interne, puis notre agenda ; il
+ * survivra à la résiliation de Calendly.
+ */
+const LIEN_CALENDLY = "https://plateforme.albarakaecosysteme.com/prendre-rdv/liberty";
 
 const DEFAULT_MAX = 150;
 const DELAY_MS = 230;

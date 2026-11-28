@@ -29,13 +29,13 @@ const sabrina = (occupe: HoteCalcul["occupe"] = [], rendezVous: HoteCalcul["rend
   rendezVous,
 });
 
-Deno.test("conférence : le samedi soir, tous les créneaux du dimanche (horizon en jours, pas 24 h pile)", () => {
+Deno.test("conférence : le samedi à 22 h, tous les créneaux du dimanche (horizon 24 h glissantes)", () => {
   const samedi22h = t("2026-11-28T21:00:00Z");
   const c = creneauxDeLHote(sabrina(), conf, samedi22h);
   assertEquals(c.length, 19); // 14:00 → 20:00 (le dernier finit à 20:20, 20:20 déborderait)
   assertEquals(hhmm(c[0]), "14:00");
   assertEquals(hhmm(c[c.length - 1]), "20:00");
-  // Le vendredi, dimanche est à 2 jours : rien.
+  // Le vendredi, dimanche est à plus de 24 h : rien.
   assertEquals(creneauxDeLHote(sabrina(), conf, t("2026-11-27T10:00:00Z")).length, 0);
 });
 
@@ -62,6 +62,14 @@ Deno.test("plafond journalier et exception « indisponible »", () => {
   assertEquals(plagesDuJour({ fuseau: PARIS, plages: [], exceptions: [{ date: "2026-11-30", type: "horaires", debut: "09:00", fin: "10:00" }] }, "2026-11-30"), [{ debut: 540, fin: 600 }]);
 });
 
+Deno.test("grille de départ comme Calendly : depuis le début de la plage (rediffusion de Sabrina, 09:30, pas de 20)", () => {
+  const h: HoteCalcul = { id: "s", maxParJour: null, occupe: [], rendezVous: [], modele: { fuseau: PARIS, plages: [{ jour: 7, debut: "09:30", fin: "12:30" }], exceptions: [] } };
+  const c = creneauxDeLHote(h, { ...conf, preavisMin: 180, horizonMin: 2880 }, t("2026-11-28T14:08:00Z")).map(hhmm);
+  assertEquals(c.slice(0, 3), ["09:30", "09:50", "10:10"]);
+  assertEquals(c[c.length - 1], "12:10"); // relevé chez Calendly le 28/11 : 9 créneaux de 09:30 à 12:10
+  assertEquals(c.length, 9);
+});
+
 Deno.test("préavis de 3 h et pas de 15 min (agendas des tunnels)", () => {
   const hedi: HoteCalcul = {
     id: "hedi", maxParJour: null, occupe: [], rendezVous: [],
@@ -71,8 +79,9 @@ Deno.test("préavis de 3 h et pas de 15 min (agendas des tunnels)", () => {
   const lundi10h = t("2026-11-30T09:00:00Z");
   const c = creneauxDeLHote(hedi, regles, lundi10h);
   assertEquals(hhmm(c[0]), "13:00");
-  assertEquals(hhmm(c[c.length - 1]), "16:15"); // dernier 45 min qui finit à 17:00
+  // Horizon 48 h glissantes depuis lundi 10:00 → jusqu'à mercredi 10:00.
   assertEquals(new Set(c.map((x) => heureLocale(x, PARIS).date)).size, 3); // lundi, mardi, mercredi
+  assertEquals(hhmm(c[c.length - 1]), "10:00");
 });
 
 Deno.test("répartition : priorité, puis le moins récemment servi, puis tirage", () => {
@@ -94,4 +103,20 @@ Deno.test("répartition égalité : le moins servi, l'hôte trop en avance est m
   assertEquals(choisirHote([a, b], "egalite")!.id, "b");
   assertEquals([...hotesMasques([a, b], "egalite", 2)], ["a"]);
   assertEquals(hotesMasques([a, b], "disponibilite").size, 0);
+});
+
+Deno.test("horizon comme Calendly (relevé le samedi 28/11 à 16:08, heure de Paris) : maintenant + horizon", () => {
+  const maintenant = t("2026-11-28T15:08:00Z"); // 16:08 à Paris
+  // Conférence (24 h) : le dimanche, Calendly s'arrêtait à 16:00.
+  const c = creneauxDeLHote(sabrina(), conf, maintenant).map(hhmm);
+  assertEquals(c[c.length - 1], "16:00");
+  assertEquals(c.length, 7); // 14:00 → 16:00, exactement les 7 créneaux de Calendly
+  // Pôle vente (48 h, 45 min, pas de 15) : le lundi, dernier créneau 16:00, pas 16:15.
+  const hedi: HoteCalcul = { id: "h", maxParJour: null, occupe: [], rendezVous: [], modele: { fuseau: PARIS, plages: [{ jour: 1, debut: "09:00", fin: "17:00" }], exceptions: [] } };
+  const pv = creneauxDeLHote(hedi, { dureeMin: 45, intervalleMin: 15, pauseAvantMin: 0, pauseApresMin: 0, preavisMin: 180, horizonMin: 2880 }, maintenant).map(hhmm);
+  assertEquals(pv[pv.length - 1], "16:00");
+  // Coaching (24 h) : samedi 20:30 proposé, dimanche 20:30 non.
+  const coach: HoteCalcul = { id: "s", maxParJour: null, occupe: [], rendezVous: [], modele: { fuseau: PARIS, plages: [{ jour: 6, debut: "20:30", fin: "21:30" }, { jour: 7, debut: "20:30", fin: "21:30" }], exceptions: [] } };
+  const co = creneauxDeLHote(coach, { dureeMin: 60, intervalleMin: 15, pauseAvantMin: 0, pauseApresMin: 0, preavisMin: 180, horizonMin: 1440 }, maintenant);
+  assertEquals(co.map((x) => heureLocale(x, PARIS).date), ["2026-11-28"]);
 });

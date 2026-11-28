@@ -5,12 +5,14 @@
  * au moment de valider) et, plus tard, à l'aperçu des admins.
  *
  * Pour chaque hôte et chaque jour, un créneau est proposé si :
- * - il commence sur un multiple de l'intervalle, dans une plage du modèle
- *   d'horaires de l'hôte (l'exception du jour remplace la semaine) ;
+ * - il commence au début d'une plage du modèle d'horaires de l'hôte, puis tous
+ *   les « pas » (comme Calendly : plage 09:30, pas de 20 → 09:30, 09:50…,
+ *   vérifié le 28/11/2026 sur la rediffusion) ; l'exception du jour remplace la semaine ;
  * - il tient en entier dans la plage ;
- * - il commence après « maintenant + préavis », et son jour n'est pas plus loin
- *   que « aujourd'hui + horizon » en jours calendaires (Calendly : « N jours
- *   calendaires dans le futur » ; 1440 min = demain inclus, pas 24 h pile) ;
+ * - il commence après « maintenant + préavis » et au plus tard à
+ *   « maintenant + horizon » (fenêtre glissante) : règle relevée chez Calendly
+ *   le 28/11/2026 à 16:08, heure de Paris (conférence, rediffusion, pôle vente et
+ *   coaching s'arrêtaient tous au créneau de 16:00 du lendemain ou surlendemain) ;
  * - il ne touche aucun moment occupé (agenda perso, rendez-vous déjà pris),
  *   pauses comprises avant et après ;
  * - l'hôte n'a pas atteint son maximum de rendez-vous ce jour-là.
@@ -69,8 +71,9 @@ export function creneauxDeLHote(h: HoteCalcul, regles: ReglesCalcul, maintenant:
     debut: o.debut - regles.pauseApresMin * 60000,
     fin: o.fin + regles.pauseAvantMin * 60000,
   }));
+  const limite = maintenant + regles.horizonMin * 60000;
   const du = heureLocale(pasAvant, tz).date;
-  const au = lendemain(heureLocale(maintenant, tz).date, Math.max(0, Math.ceil(regles.horizonMin / 1440)));
+  const au = heureLocale(limite, tz).date;
   const sortie: number[] = [];
 
   for (let date = du; date <= au; date = lendemain(date)) {
@@ -80,11 +83,10 @@ export function creneauxDeLHote(h: HoteCalcul, regles: ReglesCalcul, maintenant:
     }
     const vus = new Set<number>();
     for (const p of plagesDuJour(h.modele, date)) {
-      const premier = Math.ceil(p.debut / regles.intervalleMin) * regles.intervalleMin;
-      for (let m = premier; m + regles.dureeMin <= p.fin; m += regles.intervalleMin) {
+      for (let m = p.debut; m + regles.dureeMin <= p.fin; m += regles.intervalleMin) {
         const debut = instantLocal(date, m, tz);
         const fin = debut + duree;
-        if (vus.has(debut) || debut < pasAvant) continue;
+        if (vus.has(debut) || debut < pasAvant || debut > limite) continue;
         if (bloques.some((b) => debut < b.fin && fin > b.debut)) continue;
         vus.add(debut);
         sortie.push(debut);

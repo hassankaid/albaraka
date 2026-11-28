@@ -125,3 +125,20 @@ export function useLienRdv(urlCalendly: string | null | undefined): string | nul
   if (!urlCalendly) return null;
   return cle && actif ? lienReservation(cle) : urlCalendly;
 }
+
+/** Lien Calendly d'origine de chaque agenda (pour les liens permanents tant qu'il n'est pas ouvert chez nous). */
+export const CALENDLY_D_ORIGINE: Record<string, string> = {
+  "inscription-conference": "https://calendly.com/d/ctp9-hkm-4kh/inscription-conference",
+  vsl: "https://calendly.com/d/dtth-66k-rn8/vsl",
+  temoignages: "https://calendly.com/d/dv88-rth-yg6/temoignages",
+  "al-baraka-200": "https://calendly.com/d/d3n4-p7g-trn/al-baraka-200-mois",
+  liberty: "https://calendly.com/d/dv7b-mbd-5zk/liberty",
+  "site-web": "https://calendly.com/d/dz73-r3j-q2v/site-web-al-baraka",
+  "pole-vente": "https://calendly.com/d/d3r7-r3q-p5f/pole-vente",
+  "rediffusion-conference": "https://calendly.com/d/cvyb-4ts-83b/rediffusion-conference",
+};
+
+/** Lien permanent à partager (e-mails, Systeme.io, réseaux) : suit la bascule tout seul. */
+export function lienPermanent(cle: string): string {
+  return `https://plateforme.albarakaecosysteme.com/prendre-rdv/${cle}`;
+}

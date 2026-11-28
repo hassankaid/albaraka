@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import ReservationAgenda from "@/components/agenda/ReservationAgenda";
 import {
-  appelAgenda, ErreurAgenda, formatHeure, formatJour, fuseauDuNavigateur, lienReservation,
+  appelAgenda, CALENDLY_D_ORIGINE, ErreurAgenda, formatHeure, formatJour, fuseauDuNavigateur, lienReservation, useAgendaActif,
   type EvenementPublic, type RdvPublic,
 } from "@/components/agenda/agendaApi";
 
@@ -146,4 +146,23 @@ export function GestionRendezVous() {
       )}
     </Cadre>
   );
+}
+
+/**
+ * /prendre-rdv/:cle — lien PERMANENT à partager (e-mails, Systeme.io, réseaux,
+ * Discord). Agenda ouvert chez nous → notre page de réservation ; sinon →
+ * Calendly. Il survit à la résiliation de Calendly. Les paramètres de
+ * l'adresse (utm_*, src…) suivent.
+ */
+export function AiguillageRdv() {
+  const { cle = "" } = useParams();
+  const actif = useAgendaActif(cle);
+  useEffect(() => {
+    if (actif === null) return;
+    const qs = window.location.search;
+    const calendly = CALENDLY_D_ORIGINE[cle];
+    const cible = actif ? `${lienReservation(cle)}${qs}` : calendly ? `${calendly}${qs}` : lienReservation(cle);
+    window.location.replace(cible);
+  }, [actif, cle]);
+  return <Cadre titre="Prise de rendez-vous"><p style={{ textAlign: "center", color: CREME_DOUX }}>Un instant…</p></Cadre>;
 }
