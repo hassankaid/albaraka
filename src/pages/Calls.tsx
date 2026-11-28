@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { isToday, isAfter, isBefore, startOfWeek, endOfWeek, differenceInMinutes } from "date-fns";
 import { formatDateTime } from "@/lib/formatDate";
+import { callsDeplaces } from "@/lib/callsDeplaces";
 import ProcessCallModal, { CALL_STATUS_COLORS, CALL_STATUS_LABELS } from "@/components/calls/ProcessCallModal";
 import ContactSheet from "@/components/ContactSheet";
 
@@ -129,6 +130,9 @@ export default function Calls() {
   const weekStart = startOfWeek(now, { weekStartsOn: 1 });
   const weekEnd = endOfWeek(now, { weekStartsOn: 1 });
   const isCeo = profile?.role === "ceo";
+
+  // Calls déplacés (affichés « Déplacé » avec le nouveau créneau ; « annule » en base)
+  const deplaces = useMemo(() => callsDeplaces(calls), [calls]);
 
   // Scoped calls: collaborateurs only see their own
   const scopedCalls = useMemo(() => {
@@ -393,9 +397,18 @@ export default function Calls() {
                     </TableCell>
                     {/* Statut */}
                     <TableCell>
-                      <Badge variant="outline" className={`text-[10px] leading-tight ${CALL_STATUS_COLORS[call.status || ""] || ""}`}>
-                        {CALL_STATUS_LABELS[call.status || ""] || call.status}
-                      </Badge>
+                      {call.id && deplaces.has(call.id) ? (
+                        <div className="flex flex-col items-start gap-0.5">
+                          <Badge variant="outline" className="text-[10px] leading-tight border-sky-500/40 bg-sky-500/10 text-sky-400">Déplacé</Badge>
+                          {deplaces.get(call.id)!.scheduled_at && (
+                            <span className="text-[10px] text-muted-foreground whitespace-nowrap">→ {formatDateTime(deplaces.get(call.id)!.scheduled_at!, userTz)}</span>
+                          )}
+                        </div>
+                      ) : (
+                        <Badge variant="outline" className={`text-[10px] leading-tight ${CALL_STATUS_COLORS[call.status || ""] || ""}`}>
+                          {CALL_STATUS_LABELS[call.status || ""] || call.status}
+                        </Badge>
+                      )}
                     </TableCell>
                     {/* Actions */}
                     <TableCell>
