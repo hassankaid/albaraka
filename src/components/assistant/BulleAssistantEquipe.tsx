@@ -35,7 +35,7 @@ export function peutVoirAssistant(profile: { role?: string | null; can_assign_le
 
 // Mise en service : tant que c'est false, la bulle n'apparaît qu'avec
 // localStorage « assistant-equipe-test » = 1 (essais en production avant ouverture).
-const OUVERT = false;
+const OUVERT = true;
 function ouvertIci() {
   if (OUVERT) return true;
   try {

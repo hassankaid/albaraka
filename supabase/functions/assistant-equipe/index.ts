@@ -188,7 +188,13 @@ function contexte(prenomNom: string, role: string, equipe: Array<Record<string, 
   prochaine.setUTCDate(d.getUTCDate() + (dow === 0 ? (h < 11 ? 0 : 7) : 7 - dow));
   const derniere = new Date(prochaine);
   derniere.setUTCDate(prochaine.getUTCDate() - 7);
+  // « Cette semaine » : du dimanche de la dernière conférence à aujourd'hui. Le
+  // dimanche, c'est la semaine qui se termine avec la conférence du jour (sinon
+  // « cette semaine » ne couvrirait que quelques heures).
+  const debutSemaine = new Date(d);
+  debutSemaine.setUTCDate(d.getUTCDate() - (dow === 0 ? 7 : dow));
   const f = (x: Date) => x.toISOString().slice(0, 10);
+  const jourMoins = (x: Date, n: number) => new Date(x.getTime() - n * 864e5);
   const lignes = equipe
     .map((m) =>
       `- ${titre(String(m.nom))} · id ${m.user_id} · ${m.role === "ceo" ? "CEO" : m.setter_dm ? "Setter DM" : m.role === "apporteur" ? "apporteur" : "collaborateur"}` +
@@ -200,7 +206,8 @@ function contexte(prenomNom: string, role: string, equipe: Array<Record<string, 
 - Tu parles à ${titre(prenomNom)} (${role === "ceo" ? "CEO" : "responsable de l'équipe, elle attribue les leads"}).
 - Nous sommes ${jour}, il est ${heure} (heure de Paris). Aujourd'hui = ${iso}.
 - Dernière conférence : dimanche ${f(derniere)}. Prochaine conférence : dimanche ${f(prochaine)}.
-  « Cette semaine » = semaine de conférence = du ${f(derniere)} au ${iso} (aujourd'hui). « La semaine dernière » = du ${f(new Date(derniere.getTime() - 7 * 864e5))} au ${f(new Date(derniere.getTime() - 864e5))}.
+- « Cette semaine » (semaine de conférence) = du ${f(debutSemaine)} au ${iso} inclus. « La semaine dernière » = du ${f(jourMoins(debutSemaine, 7))} au ${f(jourMoins(debutSemaine, 1))}. « Hier » = ${f(jourMoins(d, 1))}. « Ce matin » = aujourd'hui (précise l'heure de la première action si utile).
+- Une semaine qui commence un dimanche compte aussi ce dimanche-là : dis-le si tu compares des semaines.
 
 # L'ÉQUIPE (membres actifs)
 ${lignes}`;
