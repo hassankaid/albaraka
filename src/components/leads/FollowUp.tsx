@@ -51,7 +51,7 @@ export function ChampsFollowUp({
       <div className="grid grid-cols-2 gap-2">
         <div className="space-y-1">
           <label className="text-xs font-medium" htmlFor="fu-le">Date de relance</label>
-          <Input id="fu-le" type="date" value={le} min={aujourdhuiParis()} onChange={(e) => onLe(e.target.value)} disabled={disabled} />
+          <Input id="fu-le" type="date" className="block w-full min-w-0 appearance-none text-left" value={le} min={aujourdhuiParis()} onChange={(e) => onLe(e.target.value)} disabled={disabled} />
         </div>
         <div className="space-y-1">
           <label className="text-xs font-medium">Motif</label>

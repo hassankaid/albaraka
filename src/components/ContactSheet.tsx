@@ -296,7 +296,7 @@ export default function ContactSheet({
                 <div className="space-y-3">
                   <div className="space-y-1">
                     <label className="text-xs font-medium" htmlFor="suivi-le">Date de relance</label>
-                    <Input id="suivi-le" type="date" min={aujourdhuiParis()} value={suiviLe} onChange={(e) => setSuiviLe(e.target.value)} />
+                    <Input id="suivi-le" type="date" className="block w-full min-w-0 appearance-none text-left" min={aujourdhuiParis()} value={suiviLe} onChange={(e) => setSuiviLe(e.target.value)} />
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-medium" htmlFor="suivi-note">Note</label>

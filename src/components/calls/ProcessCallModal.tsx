@@ -176,7 +176,8 @@ export default function ProcessCallModal({ call, open, onClose, onSuccess, onOpe
       if (followUp) updatePayload.follow_up_le = fuLe;
       else if (statusChanged && oldStatus === "follow_up") updatePayload.follow_up_le = null;
 
-      await supabase.from("calls").update(updatePayload).eq("id", call.id);
+      const { error: erreurMaj } = await supabase.from("calls").update(updatePayload).eq("id", call.id);
+      if (erreurMaj) throw erreurMaj;
 
       if (dateChangee && !statusChanged) {
         await supabase.from("call_activities").insert({
@@ -247,7 +248,7 @@ export default function ProcessCallModal({ call, open, onClose, onSuccess, onOpe
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="sm:max-w-lg bg-card border-border">
+      <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain bg-card border-border">
         <DialogHeader>
           <DialogTitle className="text-foreground">
             {canEdit ? "Traiter le call" : "Consulter le call"}
@@ -377,7 +378,7 @@ export default function ProcessCallModal({ call, open, onClose, onSuccess, onOpe
           {status === "follow_up" && (
             <div className="rounded-md border border-pink-500/30 bg-pink-500/5 p-3 space-y-1" data-testid="bloc-follow-up-call">
               <label className="text-xs font-medium" htmlFor="fu-call-le">Date de relance</label>
-              <Input id="fu-call-le" type="date" value={fuLe} min={aujourdhuiParis()} onChange={(e) => setFuLe(e.target.value)} disabled={!canEdit} />
+              <Input id="fu-call-le" type="date" className="block w-full min-w-0 appearance-none text-left" value={fuLe} min={aujourdhuiParis()} onChange={(e) => setFuLe(e.target.value)} disabled={!canEdit} />
               <p className="text-xs text-muted-foreground">Le call apparaît dans « Mes follow-up » à cette date, et tu es prévenu le matin même.</p>
             </div>
           )}
@@ -404,10 +405,13 @@ export default function ProcessCallModal({ call, open, onClose, onSuccess, onOpe
 
         {/* Save or read-only message */}
         {canEdit ? (
-          <Button onClick={handleSave} disabled={saving} className="w-full gap-2">
-            <Save className="h-4 w-4" />
-            {saving ? "Enregistrement..." : "Enregistrer"}
-          </Button>
+          /* Collé en bas de la fenêtre : toujours atteignable, même quand le bloc follow-up allonge la fenêtre (retour de Sabrina, 29/11). */
+          <div className="sticky -bottom-6 -mx-6 -mb-6 border-t border-border bg-card px-6 py-3">
+            <Button onClick={handleSave} disabled={saving} className="w-full gap-2">
+              <Save className="h-4 w-4" />
+              {saving ? "Enregistrement..." : "Enregistrer"}
+            </Button>
+          </div>
         ) : (
           <p className="text-xs text-muted-foreground text-center py-2">
             Seul {call.assigned_to_name || "le collaborateur assigné"} ou le CEO peut modifier ce call
