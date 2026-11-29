@@ -153,10 +153,12 @@ export interface AppelIAOutils {
   maxTokens: number;
   modele?: string;
   reference?: string;
+  /** interdit un nouvel appel d'outil : le modèle doit répondre */
+  sansOutil?: boolean;
 }
 
 // deno-lint-ignore no-explicit-any
-export async function appelerIAOutils(a: AppelIAOutils): Promise<{ message: any; cout: number }> {
+export async function appelerIAOutils(a: AppelIAOutils): Promise<{ message: any; cout: number; fin: string }> {
   const cle = Deno.env.get("OPENROUTER_API_KEY");
   if (!cle) throw new Error("OPENROUTER_API_KEY non configurée");
   const modele = modeleOpenRouter(a.modele);
@@ -166,6 +168,7 @@ export async function appelerIAOutils(a: AppelIAOutils): Promise<{ message: any;
     headers: { Authorization: `Bearer ${cle}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       model: modele, max_tokens: a.maxTokens, messages: a.messages, tools: a.outils,
+      ...(a.sansOutil ? { tool_choice: "none" } : {}),
       provider: PRIVE, usage: { include: true },
     }),
   });
@@ -179,5 +182,9 @@ export async function appelerIAOutils(a: AppelIAOutils): Promise<{ message: any;
   }
   const d = await rep.json();
   await noter(base, modele, d.usage, "ok");
-  return { message: d.choices?.[0]?.message ?? { role: "assistant", content: "" }, cout: Number(d.usage?.cost ?? 0) };
+  return {
+    message: d.choices?.[0]?.message ?? { role: "assistant", content: "" },
+    cout: Number(d.usage?.cost ?? 0),
+    fin: String(d.choices?.[0]?.finish_reason ?? ""),
+  };
 }

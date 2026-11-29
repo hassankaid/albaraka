@@ -172,6 +172,14 @@ async function executer(sb: any, nom: string, a: Record<string, unknown>) {
   return { lignes: Array.isArray(lignes) ? lignes.length : 0, resultat: lignes };
 }
 
+// deno-lint-ignore no-explicit-any
+function texteDe(c: any): string {
+  if (typeof c === "string") return c.trim();
+  // deno-lint-ignore no-explicit-any
+  if (Array.isArray(c)) return c.map((b: any) => (typeof b === "string" ? b : b?.text ?? "")).join("").trim();
+  return "";
+}
+
 const titre = (s: string) => s.toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_m, a, b) => a + b.toUpperCase());
 
 function contexte(prenomNom: string, role: string, equipe: Array<Record<string, unknown>>) {
@@ -198,7 +206,8 @@ function contexte(prenomNom: string, role: string, equipe: Array<Record<string, 
   const lignes = equipe
     .map((m) =>
       `- ${titre(String(m.nom))} · id ${m.user_id} · ${m.role === "ceo" ? "CEO" : m.setter_dm ? "Setter DM" : m.role === "apporteur" ? "apporteur" : "collaborateur"}` +
-      `${m.peut_attribuer ? " · attribue les leads" : ""} · ${m.leads_en_portefeuille} leads ouverts` +
+      `${m.peut_attribuer ? " · attribue les leads" : ""} · ${m.leads_a_traiter} leads à traiter` +
+      ` (${m.leads_en_portefeuille} ouverts${Number(m.calls_bookes) ? `, dont ${m.calls_bookes} Call booké : closer` : ""})` +
       ` · dernière action ${m.derniere_action ? fmtParis.format(new Date(String(m.derniere_action))) : "jamais"}`
     )
     .join("\n");
@@ -228,7 +237,7 @@ const SYSTEME = `Tu es l'Assistant équipe de la plateforme AL BARAKA : un assis
 - Les actions comptent pour la personne qui les a faites ; le portefeuille, pour la personne qui a le lead aujourd'hui.
 - Taux d'inscription = (inscrits conférence + calls bookés) ÷ leads traités, sur la même période.
 - « Sans action depuis 48 h » : aucun changement de statut, relance ni note depuis 48 h (ou depuis l'attribution). Dis « sans action depuis 48 h », jamais « en retard » (il n'existe pas de délai officiel de relance).
-- Les leads « Call booké » sont chez les closers (Hedi, Sabrina) : ce n'est pas du travail en attente des setters.
+- Les leads « Call booké » sont chez les closers (Hedi, Sabrina) : ce n'est pas du travail en attente des setters. Pour juger la charge d'un setter, regarde ses « leads à traiter » (À qualifier, À relancer, Pas de réponse, Rappel demandé), pas ses leads ouverts.
 - Sabrina et Sidali apparaissent dans les données (ils traitent aussi des leads et en attribuent) : dans un classement « des setters », présente-les à part.
 - Les jours sont en heure de Paris. Une période se donne en dates, du … au …, incluses.
 
@@ -294,20 +303,33 @@ serve(async (req) => {
   ];
 
   const utilises: string[] = [];
+  let relance = false;
   try {
     for (let tour = 0; tour < TOURS_MAX; tour++) {
-      const { message } = await appelerIAOutils({
+      const dernier = tour === TOURS_MAX - 1;
+      const { message, fin } = await appelerIAOutils({
         fonctionnalite: "assistant_equipe",
         userId,
         messages,
         outils: OUTILS,
-        maxTokens: 1500,
+        maxTokens: 2500,
         modele: MODELE,
         reference: historique[historique.length - 1].content.slice(0, 120),
+        sansOutil: dernier,
       });
-      const appels = message.tool_calls ?? [];
+      const appels = dernier ? [] : (message.tool_calls ?? []);
       if (!appels.length) {
-        return json({ reponse: String(message.content ?? "").trim() || "Je n'ai pas de réponse à te donner.", outils: utilises });
+        const texte = texteDe(message.content);
+        if (texte) return json({ reponse: texte, outils: utilises });
+        // Réponse vide (arrivé au bout, ou le modèle s'est arrêté après les outils) :
+        // on lui redemande une fois de répondre avec ce qu'il a déjà lu.
+        console.error("[assistant-equipe] réponse vide", fin, JSON.stringify(message).slice(0, 400));
+        if (!relance && !dernier) {
+          relance = true;
+          messages.push({ role: "user", content: "Donne maintenant ta réponse à ma question, à partir des chiffres que tu as obtenus. Sois concis." });
+          continue;
+        }
+        return json({ reponse: "Je n'ai pas réussi à formuler la réponse. Peux-tu reformuler ou découper la question ?", outils: utilises, fin });
       }
       messages.push({ role: "assistant", content: message.content ?? "", tool_calls: appels });
       for (const appel of appels) {
