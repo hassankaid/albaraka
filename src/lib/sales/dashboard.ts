@@ -77,7 +77,8 @@ const CALL_TENU = new Set(["close", "non_close", "follow_up", "disqualifie", "re
 export const estPerdue = (v: VenteDashboard) => v.statut_paiement === "lost";
 
 export function intervenantsDe(v: VenteDashboard, role: string): Intervenant[] {
-  return v.intervenants.filter((i) => i.role === role);
+  // « Setter/Closer » (29/11/2026) : la même personne compte comme setter et comme closer
+  return v.intervenants.filter((i) => i.role === role || (i.role === "setter_closer" && (role === "setter" || role === "closer")));
 }
 
 export const nomsDe = (v: VenteDashboard, role: string): string =>

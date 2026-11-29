@@ -253,6 +253,7 @@ export default function CommissionProjection({ userId, roleSourceFilter }: Commi
               <SelectItem value="apporteur">Apporteur</SelectItem>
               <SelectItem value="setter">Setter</SelectItem>
               <SelectItem value="closer">Closer</SelectItem>
+              <SelectItem value="setter_closer">Setter/Closer</SelectItem>
               <SelectItem value="coach">Coach</SelectItem>
               <SelectItem value="agence_marketing">Agence</SelectItem>
             </SelectContent>

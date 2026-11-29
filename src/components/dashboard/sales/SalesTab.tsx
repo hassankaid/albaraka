@@ -115,8 +115,9 @@ export default function SalesTab() {
         "Setter", "Commission setter (€)", "Apporteur", "Agence (€)", "Canal", "Tunnel", "Plateforme", "Campagne",
         "Groupe", "Créa / pub", "Priorité lead", "Inscrit le", "Délai inscription → achat (j)",
       ];
+      // « Setter/Closer » : une seule commission, rangée dans la colonne closer (jamais comptée deux fois)
       const commission = (v: VenteDashboard, role: string) =>
-        v.intervenants.filter((i) => i.role === role).reduce((a, i) => a + (i.montant ?? 0), 0) || null;
+        v.intervenants.filter((i) => i.role === role || (role === "closer" && i.role === "setter_closer")).reduce((a, i) => a + (i.montant ?? 0), 0) || null;
       const lignes = data.ventes.map((v) => [
         jour(v.vendu_le), v.conference_date, v.client, v.email, v.telephone, v.montant_ht,
         LIBELLES_STATUT_VENTE[v.statut_paiement] ?? v.statut_paiement, v.nb_echeances, v.encaisse,

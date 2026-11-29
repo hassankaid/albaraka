@@ -68,6 +68,8 @@ const ROLE_SUGGESTED_PCT: Record<string, number> = {
   apporteur: 25,
   setter: 5,
   closer: 10,
+  // Setting et closing par la même personne : 15 % proposés automatiquement (Sidali, 29/11/2026), modifiables
+  setter_closer: 15,
   agence_marketing: 20,
   // Coaching individuel : taux unique de Sidali (01/11/2026), 40 € sur 45 €, modifiable sur la vente
   coach: 88.89,
@@ -419,6 +421,7 @@ export default function ManageCommissionsModal({
                   <>
                     <SelectItem value="setter">Setter</SelectItem>
                     <SelectItem value="closer">Closer</SelectItem>
+                    <SelectItem value="setter_closer">Setter/Closer</SelectItem>
                   </>
                 )}
                 {beneficiaryType === "coach" && (

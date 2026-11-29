@@ -116,3 +116,13 @@ describe("aCorriger", () => {
     expect(r.callsARenseigner).toHaveLength(1);
   });
 });
+
+describe("Setter/Closer (29/11/2026)", () => {
+  it("compte la personne comme setter et comme closer", async () => {
+    const { intervenantsDe } = await import("./dashboard");
+    const v = { intervenants: [{ role: "setter_closer", user_id: "s", nom: "Sabrina", montant: 300, verse: 0 }] } as never;
+    expect(intervenantsDe(v, "closer")).toHaveLength(1);
+    expect(intervenantsDe(v, "setter")).toHaveLength(1);
+    expect(intervenantsDe(v, "apporteur")).toHaveLength(0);
+  });
+});
