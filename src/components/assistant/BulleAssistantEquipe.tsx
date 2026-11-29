@@ -222,15 +222,19 @@ export default function BulleAssistantEquipe() {
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={() => setOuvert((v) => !v)}
-        aria-label={ouvert ? "Fermer l'assistant équipe" : "Ouvrir l'assistant équipe"}
-        title="Assistant équipe"
-        className="fixed bottom-6 right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full gradient-primary text-primary-foreground shadow-xl transition-transform hover:scale-105 sm:right-6"
-      >
-        {ouvert ? <X className="h-6 w-6" /> : <BarChart3 className="h-6 w-6" />}
-      </button>
+      {/* Le placement fixe est sur l'enveloppe : la classe gradient-primary impose
+          position: relative (index.css) et collait le bouton en haut de l'écran. */}
+      <div className="fixed bottom-6 right-4 z-40 sm:right-6" data-testid="bulle-assistant">
+        <button
+          type="button"
+          onClick={() => setOuvert((v) => !v)}
+          aria-label={ouvert ? "Fermer l'assistant équipe" : "Ouvrir l'assistant équipe"}
+          title="Assistant équipe"
+          className="flex h-14 w-14 items-center justify-center rounded-full gradient-primary text-primary-foreground shadow-xl transition-transform hover:scale-105"
+        >
+          {ouvert ? <X className="h-6 w-6" /> : <BarChart3 className="h-6 w-6" />}
+        </button>
+      </div>
     </div>
   );
 }
