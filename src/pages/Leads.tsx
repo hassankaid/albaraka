@@ -243,6 +243,69 @@ function AssigneeCombobox({
   );
 }
 
+// Lead Setting DM : réaffecter à n'importe qui (demande de Sidali, 25/11 ; en ligne le 29/11).
+// Un Setter DM garde le lead dans le Setting DM ; toute autre personne le fait sortir
+// du Setting DM (statut « À qualifier », fonction sortir_leads_dm).
+function ReaffecterDmCombobox({
+  assignables,
+  excludeId,
+  onSetterDm,
+  onSortie,
+  triggerNode,
+  align = "start",
+}: {
+  assignables: Assignee[];
+  excludeId?: string | null;
+  onSetterDm: (id: string) => void;
+  onSortie: (id: string) => void;
+  triggerNode: React.ReactNode;
+  align?: "start" | "end";
+}) {
+  const [open, setOpen] = useState(false);
+  const tri = [...assignables.filter((a) => a.id !== excludeId)]
+    .sort((a, b) => a.full_name.localeCompare(b.full_name, "fr", { sensitivity: "base" }));
+  const setters = tri.filter((a) => a.is_setter_dm);
+  const autres = tri.filter((a) => !a.is_setter_dm);
+  const item = (a: Assignee, onPick: (id: string) => void) => (
+    <CommandItem
+      key={a.id}
+      value={`${a.full_name} ${ROLE_BADGE_LABEL(a)}`}
+      onSelect={() => { onPick(a.id); setOpen(false); }}
+      className="flex items-center justify-between gap-2"
+    >
+      <span className="truncate">{a.full_name}</span>
+      <Badge variant="outline" className={`text-[9px] leading-tight shrink-0 ${ROLE_BADGE_CLASS(a.role)}`}>{ROLE_BADGE_LABEL(a)}</Badge>
+    </CommandItem>
+  );
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{triggerNode}</PopoverTrigger>
+      <PopoverContent className="w-[300px] p-0" align={align} collisionPadding={12} style={{ maxHeight: "var(--radix-popper-available-height)" }}>
+        <Command>
+          <CommandInput placeholder="Rechercher une personne..." className="h-9" />
+          <CommandList className="max-h-[calc(var(--radix-popper-available-height)-3rem)]">
+            <CommandEmpty>Aucun résultat.</CommandEmpty>
+            {setters.length > 0 && (
+              <CommandGroup heading="Setters DM · le lead reste dans le Setting DM">
+                {setters.map((a) => item(a, onSetterDm))}
+              </CommandGroup>
+            )}
+            {ROLE_GROUP_ORDER.map((group) => {
+              const items = autres.filter((a) => groupKeyOf(a) === group.key);
+              if (items.length === 0) return null;
+              return (
+                <CommandGroup key={group.key} heading={`${group.label} · sort du Setting DM, repasse « À qualifier »`}>
+                  {items.map((a) => item(a, onSortie))}
+                </CommandGroup>
+              );
+            })}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 const COLLAB_CONFIRME_TABS = [
   { value: "a_affecter", label: "À affecter" },
   { value: "mes_leads", label: "Mes leads" },
@@ -560,6 +623,30 @@ export default function Leads() {
     fetchLeads();
   };
 
+  // Sortie du Setting DM vers quelqu'un qui n'est pas Setter DM (29/11/2026) : statut « À qualifier ».
+  const handleSortieDm = async (ids: string[], versId: string) => {
+    if (ids.length === 0) return;
+    setBulkAssigning(true);
+    const { data, error } = await (supabase as any).rpc("sortir_leads_dm", { p_lead_ids: ids, p_vers: versId });
+    setBulkAssigning(false);
+    if (error) {
+      toast({ title: "Réaffectation impossible", description: error.message, variant: "destructive" });
+      return;
+    }
+    const n = (data as { reaffectes?: number } | null)?.reaffectes ?? 0;
+    const ignores = (data as { ignores?: number } | null)?.ignores ?? 0;
+    const nom = assignables.find((a) => a.id === versId)?.full_name ?? "cette personne";
+    toast({
+      title: n === 0 ? "Rien à réaffecter" : `${n} lead${n > 1 ? "s" : ""} réaffecté${n > 1 ? "s" : ""} à ${nom}`,
+      description: [
+        n > 0 ? `Sorti${n > 1 ? "s" : ""} du Setting DM, statut « À qualifier ».` : null,
+        ignores > 0 ? `${ignores} « Perdu définitivement » ignoré${ignores > 1 ? "s" : ""} : seul le CEO peut les rouvrir.` : null,
+      ].filter(Boolean).join(" "),
+    });
+    setSelectedIds(new Set());
+    fetchLeads();
+  };
+
   useEffect(() => {
     setPage(0);
     setSelectedIds(new Set());
@@ -654,7 +741,13 @@ export default function Leads() {
       });
       if (error) throw new Error(error.message);
       const recycledCount = (data as any)?.recycled_count ?? ids.length;
-      toast({ title: `${recycledCount} lead${recycledCount > 1 ? "s" : ""} envoyé${recycledCount > 1 ? "s" : ""} dans À recycler` });
+      const ignoresDm = (data as any)?.ignores_dm ?? 0;
+      toast({
+        title: `${recycledCount} lead${recycledCount > 1 ? "s" : ""} envoyé${recycledCount > 1 ? "s" : ""} dans À recycler`,
+        description: ignoresDm > 0
+          ? `${ignoresDm} lead${ignoresDm > 1 ? "s" : ""} du Setting DM ignoré${ignoresDm > 1 ? "s" : ""} : utilise « Réaffecter » pour les confier à quelqu'un.`
+          : undefined,
+      });
       setSelectedIds(new Set());
       setRecycleDialog(null);
       setRecycleReason("");
@@ -1074,7 +1167,7 @@ export default function Leads() {
             ))}
           </div>
           <span className="text-xs text-muted-foreground">
-            Leads de publicité perdus par un setter : coche-les puis attribue-les à un Setter DM, qui les relance par message.
+            Leads de publicité perdus par un setter : coche-les puis « Réaffecter ». Un Setter DM les relance par message ; toute autre personne les reprend en « À qualifier ».
             {settersDm.length === 0 && " Aucun Setter DM pour l'instant : coche la case « Setter DM » d'un apporteur dans Équipe."}
           </span>
         </div>
@@ -1352,14 +1445,14 @@ export default function Leads() {
               <CheckSquare className="h-4 w-4 text-primary" />
               <span className="text-sm font-medium text-foreground">{selectedIds.size} lead{selectedIds.size > 1 ? "s" : ""} sélectionné{selectedIds.size > 1 ? "s" : ""}</span>
               {tab === "lead_setting_dm" ? (
-                <AssigneeCombobox
-                  assignees={settersDm}
-                  onSelect={(id) => handleAttribuerDm(Array.from(selectedIds), id)}
-                  searchPlaceholder="Rechercher un Setter DM..."
+                <ReaffecterDmCombobox
+                  assignables={assignables}
+                  onSetterDm={(id) => handleAttribuerDm(Array.from(selectedIds), id)}
+                  onSortie={(id) => handleSortieDm(Array.from(selectedIds), id)}
                   triggerNode={
-                    <Button size="sm" className="gap-1.5 text-xs" disabled={bulkAssigning || settersDm.length === 0}>
-                      <MessageCircle className="h-3.5 w-3.5" />
-                      Attribuer à un Setter DM
+                    <Button size="sm" className="gap-1.5 text-xs" disabled={bulkAssigning}>
+                      <UserPlus className="h-3.5 w-3.5" />
+                      Réaffecter
                       <ChevronDown className="h-3 w-3" />
                     </Button>
                   }
@@ -1665,19 +1758,22 @@ export default function Leads() {
                           {lead.assigned_to ? (
                             <span className="text-xs text-foreground">{lead.assigned_to_name}</span>
                           ) : (
+                            // Pas attribué : on le dit d'abord (Sidali lisait « Perdu par … » comme « affecté à … »).
                             <span className="text-[11px] text-muted-foreground">
-                              {lead.dm_perdu_par_name ? `Perdu par ${lead.dm_perdu_par_name}` : "À attribuer"}
+                              <span className="font-medium text-foreground/80">Non attribué</span>
+                              {lead.dm_perdu_par_name ? ` · perdu par ${lead.dm_perdu_par_name}` : ""}
                             </span>
                           )}
-                          {canAssign && lead.status !== "perdu_definitif" && settersDm.length > 0 && (
-                            <AssigneeCombobox
-                              assignees={settersDm.filter((a) => a.id !== lead.assigned_to)}
-                              onSelect={(id) => handleAttribuerDm([lead.id!], id)}
-                              searchPlaceholder="Rechercher un Setter DM..."
+                          {canAssign && (lead.status !== "perdu_definitif" || isCeo) && (
+                            <ReaffecterDmCombobox
+                              assignables={assignables}
+                              excludeId={lead.assigned_to}
+                              onSetterDm={(id) => handleAttribuerDm([lead.id!], id)}
+                              onSortie={(id) => handleSortieDm([lead.id!], id)}
                               triggerNode={
                                 <Button size="sm" variant="outline" className="gap-1 text-[11px] h-7 px-2">
-                                  <MessageCircle className="h-3 w-3" />
-                                  {lead.assigned_to ? "Changer" : "Setter DM"}
+                                  <UserPlus className="h-3 w-3" />
+                                  {lead.assigned_to ? "Changer" : "Réaffecter"}
                                   <ChevronDown className="h-3 w-3" />
                                 </Button>
                               }

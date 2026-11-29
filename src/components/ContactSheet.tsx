@@ -617,6 +617,18 @@ function LeadActivityEvent({ data, userTz }: { data: any; userTz: string }) {
     );
   }
 
+  if (data.action === "dm_sortie") {
+    return (
+      <div className="flex items-start gap-2">
+        <UserCheck className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+        <div>
+          <p className="text-sm text-foreground">Sorti de Lead Setting DM</p>
+          {data.note && <p className="text-xs text-muted-foreground italic mt-1">{data.note}</p>}
+        </div>
+      </div>
+    );
+  }
+
   // Système de relances (15/10/2026) : note = « Relance N faite — note facultative »
   if (data.action === "relance_faite") {
     const [titre, ...reste] = String(data.note || `Relance ${data.old_value} faite`).split(" — ");
