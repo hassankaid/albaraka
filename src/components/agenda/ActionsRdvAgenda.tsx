@@ -104,7 +104,7 @@ export default function ActionsRdvAgenda({ rdvId, onChange }: { rdvId: string; o
               <div key={h.hote_id} className="space-y-1.5 rounded-md border border-border bg-background/50 p-2" data-testid="hote-occupe">
                 <p className="text-sm">
                   <span className="font-medium">{h.nom}</span>
-                  <span className="text-muted-foreground"> n'est pas libre à cette heure{h.raison ? ` : ${h.raison}` : ""}.</span>
+                  <span className="text-muted-foreground"> n'est pas libre à cette heure{h.raison ? ` : ${h.raison.replace(/\.$/, "")}` : ""}.</span>
                 </p>
                 {h.prochain ? (
                   aConfirmer === h.hote_id ? (
