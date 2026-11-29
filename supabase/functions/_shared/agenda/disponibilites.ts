@@ -39,6 +39,8 @@ export type Dispos = {
   creneaux: number[];
   /** Hôtes retirés faute d'agenda lisible. */
   retires: string[];
+  /** Données de calcul par hôte (pour expliquer un refus à l'équipe). */
+  calculs: Map<string, HoteCalcul>;
 };
 
 export const COLONNES_EVENEMENT =
@@ -150,7 +152,8 @@ export async function disponibilites(
   if (opts.seulement) hotes = hotes.filter((h) => opts.seulement!.includes(h.hote_id));
   const parHote = new Map<string, number[]>();
   const retires: string[] = [];
-  if (!hotes.length) return { hotes, parHote, creneaux: [], retires };
+  const calculs = new Map<string, HoteCalcul>();
+  if (!hotes.length) return { hotes, parHote, creneaux: [], retires, calculs };
 
   const jours = Math.ceil(ev.horizon_min / 1440) + 2;
   const debut = new Date(maintenant), fin = new Date(maintenant + jours * 86_400_000);
@@ -168,12 +171,13 @@ export async function disponibilites(
       return;
     }
     const calc: HoteCalcul = { id: h.hote_id, modele: m, maxParJour: h.max_par_jour, occupe: perso, rendezVous: occupes.get(h.hote_id) ?? [] };
+    calculs.set(h.hote_id, calc);
     parHote.set(h.hote_id, creneauxDeLHote(calc, opts.equipe ? { ...regles(ev), preavisMin: 0 } : regles(ev), maintenant));
   }));
 
   const union = new Set<number>();
   for (const c of parHote.values()) for (const x of c) union.add(x);
-  return { hotes, parHote, creneaux: [...union].sort((a, b) => a - b), retires };
+  return { hotes, parHote, creneaux: [...union].sort((a, b) => a - b), retires, calculs };
 }
 
 /** Données de répartition : dernier rendez-vous reçu sur cet agenda (moteur + Calendly) et compte sur 30 jours. */

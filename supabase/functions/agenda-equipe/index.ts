@@ -6,9 +6,11 @@
 //   POST { action: "reserver", cle, debut, prenom, nom?, email, telephone }
 //        → réserver pour un prospect (mêmes e-mails, même CRM)
 //   POST { action: "decaler", rdv_id, debut }
-//   POST { action: "reattribuer", rdv_id, hote_id }   (même heure, autre hôte libre)
+//   POST { action: "reattribuer", rdv_id, hote_id, debut? }  (même heure, autre hôte libre ;
+//        avec debut : déplacer à ce créneau ET confier à cet hôte, un seul e-mail au prospect)
 //   POST { action: "annuler", rdv_id, motif? }
 //   POST { action: "hotes", rdv_id }                   → hôtes possibles pour réattribuer
+//        (libre, sinon la raison et son prochain créneau libre)
 //   POST { action: "vue", du, au, hote_id? }          → planning : rendez-vous, calls Calendly,
 //        horaires et occupations perso de chaque hôte visible (CEO : tous ; sinon soi)
 //   POST { action: "deplacer_libre", rdv_id, debut }  → glisser-déposer dans le planning :
@@ -20,7 +22,8 @@
 // ─────────────────────────────────────────────────────────────────────────
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { disponibilites, evenementParCle, hotesDe, modele, occupe, type Evenement } from "../_shared/agenda/disponibilites.ts";
+import { disponibilites, evenementParCle, hotesDe, modele, occupe, regles, type Evenement } from "../_shared/agenda/disponibilites.ts";
+import { pourquoiPasLibre } from "../_shared/agenda/explication.ts";
 import { annuler, COLONNES_RDV, decaler, Refus, reserver, suivreDeplacementExterne, type Rdv } from "../_shared/agenda/reservation.ts";
 import { plagesDuJour } from "../_shared/agenda/calcul.ts";
 import { heureLocale, instantLocal, lendemain } from "../_shared/agenda/fuseau.ts";
@@ -51,6 +54,25 @@ async function rdvAutorise(db: SupabaseClient, p: { id: string; ceo: boolean }, 
   if (!rdv || (!p.ceo && (rdv as Rdv).hote_id !== p.id)) return null;
   const { data: ev } = await db.from("agenda_evenements").select("*").eq("id", (rdv as Rdv).evenement_id).maybeSingle();
   return ev ? { rdv: rdv as Rdv, ev: ev as Evenement } : null;
+}
+
+/** « RDV 15:35–15:55 avec Rahhou R. » : nomme les rendez-vous qui bloquent (moteur, sinon call Calendly). */
+async function nommerRdv(db: SupabaseClient, hoteId: string, plages: { debut: number; fin: number }[], tz: string) {
+  const heure = (t: number) => new Intl.DateTimeFormat("fr-FR", { timeZone: tz, hour: "2-digit", minute: "2-digit" }).format(new Date(t));
+  const instants = plages.map((x) => new Date(x.debut).toISOString());
+  const [{ data: rdv }, { data: calls }] = await Promise.all([
+    db.from("agenda_rdv").select("debut, prenom, nom").eq("hote_id", hoteId).eq("statut", "confirme").in("debut", instants),
+    db.from("calls").select("scheduled_at, contacts(full_name)").eq("assigned_to", hoteId).neq("status", "annule").in("scheduled_at", instants),
+  ]);
+  const court = (prenom: string, nom?: string | null) => [prenom, nom ? `${nom.trim()[0]}.` : ""].filter(Boolean).join(" ");
+  const qui = (t: number) => {
+    const a = (rdv ?? []).find((x) => Date.parse(x.debut as string) === t);
+    if (a?.prenom) return court(String(a.prenom), a.nom as string | null);
+    const c = (calls ?? []).find((x) => Date.parse(x.scheduled_at as string) === t) as { contacts?: { full_name?: string } } | undefined;
+    const n = c?.contacts?.full_name?.trim().split(/\s+/) ?? [];
+    return n.length ? court(n[0], n[1]) : null;
+  };
+  return plages.map((x) => `RDV ${heure(x.debut)}–${heure(x.fin)}${qui(x.debut) ? ` avec ${qui(x.debut)}` : ""}`).join(", ");
 }
 
 serve(async (req) => {
@@ -101,10 +123,31 @@ serve(async (req) => {
         const t = await rdvAutorise(db, p, b.rdv_id);
         if (!t) return json({ error: "rdv_introuvable" }, 404);
         const debut = Date.parse(t.rdv.debut);
-        const d = await disponibilites(db, t.ev, Date.now(), { sauf: t.rdv.id, equipe: true });
+        const maintenant = Date.now();
+        const d = await disponibilites(db, t.ev, maintenant, { sauf: t.rdv.id, equipe: true });
+        const r = { ...regles(t.ev), preavisMin: 0 };
+        const autres = d.hotes.filter((h) => h.hote_id !== t.rdv.hote_id);
         return json({
-          hotes: d.hotes.filter((h) => h.hote_id !== t.rdv.hote_id).map((h) => ({
-            hote_id: h.hote_id, nom: h.nom_affiche, libre: !!d.parHote.get(h.hote_id)?.includes(debut),
+          hotes: await Promise.all(autres.map(async (h) => {
+            const libres = d.parHote.get(h.hote_id) ?? [];
+            const libre = libres.includes(debut);
+            // Prochain créneau libre de cet hôte après l'heure du rendez-vous (pour « déplacer et lui confier »).
+            const prochain = libres.find((x) => x > debut && x >= maintenant) ?? null;
+            let raison: string | null = null;
+            if (!libre) {
+              const calc = d.calculs.get(h.hote_id);
+              if (d.retires.includes(h.hote_id)) raison = "agenda Google illisible : à reconnecter";
+              else if (!calc) raison = "pas d'horaires pour cet agenda";
+              else {
+                const e = pourquoiPasLibre(calc, r, debut, maintenant);
+                raison = e.texte;
+                if (e.type === "rendez_vous") raison = await nommerRdv(db, h.hote_id, e.plages, calc.modele.fuseau) ?? raison;
+              }
+            }
+            return {
+              hote_id: h.hote_id, nom: h.nom_affiche, libre, raison,
+              prochain: prochain === null ? null : new Date(prochain).toISOString(),
+            };
           })),
         });
       }
@@ -115,7 +158,8 @@ serve(async (req) => {
         if (!t) return json({ error: "rdv_introuvable" }, 404);
         const versHote = b.action === "reattribuer" ? (typeof b.hote_id === "string" ? b.hote_id : null) : undefined;
         if (b.action === "reattribuer" && !versHote) return json({ error: "hote" }, 400);
-        const debut = b.action === "reattribuer" ? Date.parse(t.rdv.debut) : Date.parse(b.debut);
+        // Réattribuer garde l'heure, sauf si l'équipe choisit le prochain créneau libre de l'hôte (« déplacer et lui confier »).
+        const debut = b.action === "reattribuer" && typeof b.debut !== "string" ? Date.parse(t.rdv.debut) : Date.parse(b.debut);
         if (!Number.isFinite(debut)) return json({ error: "creneau_invalide" }, 400);
         const r = await decaler(db, t.ev, t.rdv, debut, "equipe", Date.now(), { versHote: versHote ?? undefined });
         await db.from("agenda_journal").insert({ rdv_id: r.rdv.id, type: b.action, details: { par: p.id } });

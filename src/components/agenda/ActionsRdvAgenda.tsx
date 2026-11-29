@@ -34,13 +34,14 @@ export default function ActionsRdvAgenda({ rdvId, onChange }: { rdvId: string; o
   const { toast } = useToast();
   const [mode, setMode] = useState<"" | "deplacer" | "reattribuer" | "annuler">("");
   const [creneaux, setCreneaux] = useState<string[] | null>(null);
-  const [hotes, setHotes] = useState<{ hote_id: string; nom: string; libre: boolean }[] | null>(null);
+  const [hotes, setHotes] = useState<{ hote_id: string; nom: string; libre: boolean; raison?: string | null; prochain?: string | null }[] | null>(null);
+  const [aConfirmer, setAConfirmer] = useState<string | null>(null);
   const [jour, setJour] = useState<string | null>(null);
   const [motif, setMotif] = useState("");
   const [envoi, setEnvoi] = useState(false);
 
   useEffect(() => {
-    setCreneaux(null); setHotes(null); setJour(null);
+    setCreneaux(null); setHotes(null); setJour(null); setAConfirmer(null);
     if (mode === "deplacer") appeler({ action: "creneaux", rdv_id: rdvId }).then((d) => setCreneaux(d.creneaux)).catch((e) => toast({ title: "Créneaux indisponibles", description: e.message, variant: "destructive" }));
     if (mode === "reattribuer") appeler({ action: "hotes", rdv_id: rdvId }).then((d) => setHotes(d.hotes)).catch((e) => toast({ title: "Hôtes indisponibles", description: e.message, variant: "destructive" }));
   }, [mode, rdvId, toast]);
@@ -92,12 +93,38 @@ export default function ActionsRdvAgenda({ rdvId, onChange }: { rdvId: string; o
 
       {mode === "reattribuer" && (
         !hotes ? <Loader2 className="h-4 w-4 animate-spin" /> : !hotes.length ? <p className="text-sm text-muted-foreground">Aucun autre hôte sur cet agenda.</p> : (
-          <div className="flex flex-wrap gap-2">
-            {hotes.map((h) => (
-              <Button key={h.hote_id} size="sm" variant="outline" disabled={!h.libre || envoi} title={h.libre ? "" : "Pas libre à cette heure"}
+          <div className="space-y-2">
+            {hotes.map((h) => h.libre ? (
+              <Button key={h.hote_id} size="sm" variant="outline" disabled={envoi}
                 onClick={() => faire({ action: "reattribuer", hote_id: h.hote_id }, `Confié à ${h.nom}`)}>
-                {h.nom}{h.libre ? "" : " (occupé)"}
+                {h.nom}
               </Button>
+            ) : (
+              // Pas libre à cette heure : on dit pourquoi et on propose son prochain créneau libre (retour de Sabrina, 29/11).
+              <div key={h.hote_id} className="space-y-1.5 rounded-md border border-border bg-background/50 p-2" data-testid="hote-occupe">
+                <p className="text-sm">
+                  <span className="font-medium">{h.nom}</span>
+                  <span className="text-muted-foreground"> n'est pas libre à cette heure{h.raison ? ` : ${h.raison}` : ""}.</span>
+                </p>
+                {h.prochain ? (
+                  aConfirmer === h.hote_id ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs text-muted-foreground">Le prospect recevra un e-mail avec la nouvelle heure.</span>
+                      <Button size="sm" disabled={envoi}
+                        onClick={() => faire({ action: "reattribuer", hote_id: h.hote_id, debut: h.prochain }, `Déplacé au ${jourDe(h.prochain!)} à ${heureDe(h.prochain!)} et confié à ${h.nom}`)}>
+                        {envoi && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Confirmer
+                      </Button>
+                      <Button size="sm" variant="ghost" disabled={envoi} onClick={() => setAConfirmer(null)}>Retour</Button>
+                    </div>
+                  ) : (
+                    <Button size="sm" variant="outline" className="h-auto whitespace-normal text-left" disabled={envoi} onClick={() => setAConfirmer(h.hote_id)}>
+                      Déplacer au {jourDe(h.prochain)} à {heureDe(h.prochain)} et lui confier
+                    </Button>
+                  )
+                ) : (
+                  <p className="text-xs text-muted-foreground">Aucun créneau libre dans les prochains jours.</p>
+                )}
+              </div>
             ))}
           </div>
         )
