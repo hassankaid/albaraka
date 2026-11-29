@@ -15,7 +15,8 @@ export type Fonctionnalite =
   | "contenus_personal_brand"
   | "lecture_rib"
   | "agent_setting"
-  | "organisation_remarque";
+  | "organisation_remarque"
+  | "assistant_equipe";
 
 /** Le modèle d'avant (Claude Sonnet 4.6 chez Anthropic), le même chez OpenRouter. */
 export const MODELE_PAR_DEFAUT = "anthropic/claude-sonnet-4.6";
@@ -136,4 +137,47 @@ export async function utilisateurDe(req: Request): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+// ── Appel avec outils (assistant équipe, 29/11/2026) ────────────────────────
+// Même circuit (OpenRouter, données non conservées, journal), mais au format
+// OpenAI d'OpenRouter : messages bruts, outils, et la réponse complète du modèle
+// (texte ou appels d'outils). Un appel = une ligne dans ia_consommations.
+export interface AppelIAOutils {
+  fonctionnalite: Fonctionnalite;
+  userId: string | null;
+  // deno-lint-ignore no-explicit-any
+  messages: any[];
+  // deno-lint-ignore no-explicit-any
+  outils: any[];
+  maxTokens: number;
+  modele?: string;
+  reference?: string;
+}
+
+// deno-lint-ignore no-explicit-any
+export async function appelerIAOutils(a: AppelIAOutils): Promise<{ message: any; cout: number }> {
+  const cle = Deno.env.get("OPENROUTER_API_KEY");
+  if (!cle) throw new Error("OPENROUTER_API_KEY non configurée");
+  const modele = modeleOpenRouter(a.modele);
+  const base: AppelIA = { fonctionnalite: a.fonctionnalite, userId: a.userId, messages: [], maxTokens: a.maxTokens, reference: a.reference };
+  const rep = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${cle}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: modele, max_tokens: a.maxTokens, messages: a.messages, tools: a.outils,
+      provider: PRIVE, usage: { include: true },
+    }),
+  });
+  if (!rep.ok) {
+    const corps = await rep.text();
+    console.error(`[ia] ${a.fonctionnalite} : ${rep.status} ${corps.slice(0, 300)}`);
+    await noter(base, modele, undefined, "erreur");
+    if (rep.status === 402) throw new IAIndisponible("credit");
+    if (rep.status === 401 || rep.status === 403) throw new IAIndisponible("cle");
+    throw new Error(`IA : erreur ${rep.status}`);
+  }
+  const d = await rep.json();
+  await noter(base, modele, d.usage, "ok");
+  return { message: d.choices?.[0]?.message ?? { role: "assistant", content: "" }, cout: Number(d.usage?.cost ?? 0) };
 }

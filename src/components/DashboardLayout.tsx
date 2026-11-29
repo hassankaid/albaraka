@@ -6,6 +6,7 @@ import { useTheme } from "@/components/ThemeProvider";
 import { Suspense, useState } from "react";
 import { ChargementPage } from "@/components/ChargementPage";
 import { useAuth } from "@/hooks/useAuth";
+import BulleAssistantEquipe from "@/components/assistant/BulleAssistantEquipe";
 import { useStudioAcces } from "@/hooks/useStudioAcces";
 import { useUserPass } from "@/hooks/useUserPass";
 import { useFeatureUnlocks, type FeatureKey } from "@/hooks/useFeatureUnlock";
@@ -384,6 +385,8 @@ export default function DashboardLayout() {
           </Suspense>
         </main>
       </div>
+      {/* Assistant équipe (29/11/2026) : Sabrina et le CEO seulement */}
+      <BulleAssistantEquipe />
     </div>
   );
 }

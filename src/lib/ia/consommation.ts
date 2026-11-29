@@ -47,6 +47,12 @@ export const CATALOGUE: FonctionnaliteIA[] = [
     description: "Réponses aux messages de prospects, à partir de la base de connaissance.",
   },
   {
+    cle: "assistant_equipe",
+    nom: "Assistant équipe",
+    groupe: "plateforme",
+    description: "Bulle en bas à droite pour Sabrina (et le CEO) : chiffres des setters, portefeuilles, leads en attente.",
+  },
+  {
     cle: "analyse_appels",
     nom: "Analyse d'appels",
     groupe: "plateforme",
