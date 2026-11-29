@@ -1,4 +1,5 @@
-// Réponses au formulaire post-conférence v2 (28/11/2026, cahier de Sidali),
+// Réponses au formulaire post-conférence (v2 du 28/11/2026, cahier de Sidali ;
+// v1 à 5 questions oui/non pour les calls réservés avant la mise en ligne),
 // affichées aux closers sur la fiche lead (ProcessLeadModal) et dans la fenêtre
 // du call (ProcessCallModal) : motivations bien visibles, « Bismillah » ou
 // « J'hésite », les deux budgets, et l'endroit où la personne s'est arrêtée.
@@ -12,6 +13,10 @@ import { supabase } from "@/integrations/supabase/client";
 import { LIBELLES_FICHE, etapeEnClair } from "@/pages/public/rdv/formulaireV2";
 
 export type FichePostConf = {
+  version?: 1 | 2;
+  statut?: string | null;
+  disqualifie_a?: number | null;
+  rappel_question?: number | null;
   parcours: "standard" | "rediffusion" | null;
   created_at: string;
   derniere_activite_at: string | null;
@@ -41,7 +46,19 @@ export function ReponsesPostConf({ email, telephone }: { email?: string | null; 
   return <EncadreReponses fiche={data} />;
 }
 
+// Formulaire v1 (jusqu'au 29/11/2026) : 5 questions oui/non, aucun montant.
+const QUESTIONS_V1 = ["Conférence regardée", "Souhait de rejoindre", "Investissement connu", "Faire les causes", "Budget raisonnable"];
+
+function resultatV1(f: FichePostConf): string {
+  if (f.statut === "booked") return "A réservé un créneau";
+  if (f.statut === "qualified") return "Qualifié(e), n'a pas réservé de créneau";
+  if (f.statut === "rappel_demande" || f.rappel_question) return `A demandé à être rappelé(e) (après la question ${f.rappel_question ?? "?"})`;
+  if (f.disqualifie_a) return `Arrêté(e) à la question ${f.disqualifie_a}`;
+  return "Coordonnées laissées, questions non terminées";
+}
+
 export function EncadreReponses({ fiche }: { fiche: FichePostConf }) {
+  if (fiche.version === 1) return <EncadreV1 fiche={fiche} />;
   const r = fiche.reponses ?? {};
   const motivations = (r.q2?.choix ?? []).map((c) => (c === "autre" && r.q2?.autre ? `Autre : ${r.q2.autre}` : LIBELLES_FICHE.q2[c] ?? c));
   const quand = new Date(fiche.derniere_activite_at ?? fiche.created_at).toLocaleString("fr-FR", {
@@ -76,6 +93,38 @@ export function EncadreReponses({ fiche }: { fiche: FichePostConf }) {
       {ligne("Faire les causes", r.q4 ? LIBELLES_FICHE.q4[r.q4] : "—")}
       {ligne("Investissement connu", r.q5 ? LIBELLES_FICHE.q5[r.q5] : "—")}
       {ligne("S'est arrêté(e)", <strong>{etapeEnClair(fiche.etape)}</strong>)}
+    </div>
+  );
+}
+
+function EncadreV1({ fiche }: { fiche: FichePostConf }) {
+  const r = (fiche.reponses ?? {}) as Record<string, string>;
+  const quand = new Date(fiche.derniere_activite_at ?? fiche.created_at).toLocaleString("fr-FR", {
+    weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris",
+  });
+  return (
+    <div className="rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 space-y-2" data-testid="reponses-postconf-v1">
+      <div className="flex items-center gap-2">
+        <ClipboardList className="h-4 w-4 text-amber-300" />
+        <h4 className="text-sm font-semibold text-foreground">Formulaire post-conférence</h4>
+        <span className="ml-auto text-[11px] text-muted-foreground">{quand}</span>
+      </div>
+      {QUESTIONS_V1.map((q, i) => {
+        const v = r[`q${i + 1}`];
+        return (
+          <div key={q} className="grid grid-cols-[150px_1fr] gap-2 text-xs">
+            <span className="text-muted-foreground">{q}</span>
+            <span className={v === "yes" ? "text-emerald-300" : v === "no" ? "text-amber-200" : "text-foreground"}>
+              {v === "yes" ? "Oui" : v === "no" ? "Non" : "—"}
+            </span>
+          </div>
+        );
+      })}
+      <div className="grid grid-cols-[150px_1fr] gap-2 text-xs">
+        <span className="text-muted-foreground">Résultat</span>
+        <strong className="text-foreground">{resultatV1(fiche)}</strong>
+      </div>
+      <p className="text-[11px] text-muted-foreground">Ancien formulaire (5 questions oui/non) : il ne demandait pas le budget.</p>
     </div>
   );
 }
