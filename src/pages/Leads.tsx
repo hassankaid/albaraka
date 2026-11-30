@@ -730,7 +730,7 @@ export default function Leads() {
     setBulkConfirm(null);
   };
 
-  // Recyclage manuel (CEO uniquement) — système indépendant du cron et du recyclage instantané "pas_de_reponse"
+  // Recyclage manuel (CEO et Sabrina) — système indépendant du cron et du recyclage instantané "pas_de_reponse"
   const handleManualRecycle = async (ids: string[], reason: string) => {
     if (!realUser || ids.length === 0) return;
     setRecyclingBulk(true);
@@ -2059,7 +2059,7 @@ export default function Leads() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Confirmation dialog for manual recycling (CEO only) */}
+      {/* Confirmation du recyclage manuel (CEO et Sabrina : can_assign_leads, 30/11/2026) */}
       <AlertDialog open={!!recycleDialog} onOpenChange={(open) => { if (!open) { setRecycleDialog(null); setRecycleReason(""); } }}>
         <AlertDialogContent>
           <AlertDialogHeader>
