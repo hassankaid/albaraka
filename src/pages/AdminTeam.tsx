@@ -191,6 +191,21 @@ export default function AdminTeam() {
 
   const toggleActive = (m: TeamMember) => {
     const hasApporteurAccess = m.is_also_apporteur;
+    // Demande de Sidali (01/12/2026) : désactiver un collaborateur qui a un
+    // espace apporteur le fait redevenir apporteur à part entière (rôle
+    // apporteur, plus aucun accès CRM). Voir la fonction basculer_en_apporteur.
+    if (m.is_active && hasApporteurAccess) {
+      confirmAction(
+        "Désactiver : redevient apporteur",
+        `${m.full_name} n'aura plus aucun accès collaborateur et redeviendra apporteur (espace apporteur, formations, commissions). Ses fiches en cours repartent dans les leads à traiter. Son historique (leads, ventes, commissions) est conservé. Pour le faire revenir : « Promouvoir collaborateur » dans l'onglet Apporteurs.`,
+        async () => {
+          const { error } = await (supabase as any).rpc("basculer_en_apporteur", { p_user: m.id });
+          if (error) toast({ title: "Erreur", description: error.message, variant: "destructive" });
+          else toast({ title: `${m.full_name} est maintenant apporteur` });
+        }
+      );
+      return;
+    }
     confirmAction(
       m.is_active ? "Désactiver le rôle collaborateur" : "Réactiver ce membre",
       m.is_active
