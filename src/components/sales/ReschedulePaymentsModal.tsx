@@ -311,7 +311,10 @@ export default function ReschedulePaymentsModal({
             amount: commissionEuros(p.amount, Number(c.percentage)),
             status: "pending",
           }));
-          await supabase.from("commissions").insert(newCommissions);
+          // La base ignore la commission apporteur déjà posée par la règle
+          // automatique (trg_commission_sans_doublon, 01/12/2026) : plus de doublon.
+          const { error: comErr } = await supabase.from("commissions").insert(newCommissions);
+          if (comErr) throw comErr;
         }
 
         nextPaymentNumber++;
