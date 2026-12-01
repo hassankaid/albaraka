@@ -165,7 +165,8 @@ export default function PaymentScheduleModal({ open, onClose, saleId, contactNam
         return s + (ecart > 0 ? ecart : 0);
       }, 0);
     const remaining = Math.round(((data?.total_amount_ht ?? 0) - paid - fraisRecouvrement) * 100) / 100;
-    return { paid, pendingLate, lost, totalPlanned, remaining, fraisRecouvrement: Math.round(fraisRecouvrement * 100) / 100 };
+    // « || 0 » : évite l'affichage « -0 € » quand tout est réglé.
+    return { paid, pendingLate, lost, totalPlanned, remaining: remaining || 0, fraisRecouvrement: Math.round(fraisRecouvrement * 100) / 100 };
   }, [data, factures.data]);
 
   // Prochaine mensualité "déclenchable" : la première pending triée par due_date asc.
