@@ -22,9 +22,10 @@ import { Badge } from "@/components/ui/badge";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CalendarIcon, Plus, Trash2, RefreshCw, AlertTriangle, Loader2, Save, X, Zap, Copy, ExternalLink, ArrowRight, Wrench } from "lucide-react";
+import { CalendarIcon, Plus, Trash2, RefreshCw, AlertTriangle, Loader2, Save, X, Zap, Copy, ExternalLink, ArrowRight, Wrench, CheckCircle2 } from "lucide-react";
 import { useFacturesDeVente, type FactureFAC, type FactureREC } from "@/hooks/useRecouvrement";
 import { CelluleFacture, ConfirmRecouvrementDialog } from "@/components/payments/FacturesEcheance";
+import EcheanceRecupereeDialog from "@/components/payments/EcheanceRecupereeDialog";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { formatDateOnly } from "@/lib/formatDate";
@@ -107,6 +108,8 @@ export default function PaymentScheduleModal({ open, onClose, saleId, contactNam
   // Recouvrement (09/10/2026) : factures REC et FAC de chaque échéance.
   const factures = useFacturesDeVente(open ? saleId : null);
   const [confirmRec, setConfirmRec] = useState<SchedulePayment | null>(null);
+  // Échéance perdue récupérée par le cabinet (01/12/2026)
+  const [recuperee, setRecuperee] = useState<SchedulePayment | null>(null);
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ["schedule", saleId],
@@ -152,9 +155,18 @@ export default function PaymentScheduleModal({ open, onClose, saleId, contactNam
       .filter((p) => p.status === "lost" || p.status === "cancelled")
       .reduce((s, p) => s + p.amount, 0);
     const totalPlanned = paid + pendingLate + lost;
-    const remaining = (data?.total_amount_ht ?? 0) - paid;
-    return { paid, pendingLate, lost, totalPlanned, remaining };
-  }, [data]);
+    // Échéance récupérée par le recouvrement : l'écart entre la facture REC et
+    // le montant gardé (frais du cabinet, remboursement) n'est plus à planifier.
+    const fraisRecouvrement = all
+      .filter((p) => p.status === "paid")
+      .reduce((s, p) => {
+        const rec = factures.data?.recParEcheance.get(p.id);
+        const ecart = rec ? Number(rec.montant) - p.amount : 0;
+        return s + (ecart > 0 ? ecart : 0);
+      }, 0);
+    const remaining = Math.round(((data?.total_amount_ht ?? 0) - paid - fraisRecouvrement) * 100) / 100;
+    return { paid, pendingLate, lost, totalPlanned, remaining, fraisRecouvrement: Math.round(fraisRecouvrement * 100) / 100 };
+  }, [data, factures.data]);
 
   // Prochaine mensualité "déclenchable" : la première pending triée par due_date asc.
   // C'est la seule sur laquelle on autorise le bouton « Déclencher maintenant ».
@@ -349,6 +361,11 @@ export default function PaymentScheduleModal({ open, onClose, saleId, contactNam
                   {" · "}Perdu : <strong className="text-zinc-400">{totals.lost.toLocaleString("fr-FR")} €</strong>
                 </>
               )}
+              {totals.fraisRecouvrement > 0 && (
+                <>
+                  {" · "}Frais de recouvrement : <strong className="text-amber-300">{totals.fraisRecouvrement.toLocaleString("fr-FR")} €</strong>
+                </>
+              )}
               {" · "}Restant à planifier : <strong>{totals.remaining.toLocaleString("fr-FR")} €</strong>
             </DialogDescription>
           </DialogHeader>
@@ -445,6 +462,7 @@ export default function PaymentScheduleModal({ open, onClose, saleId, contactNam
                       rec={factures.data?.recParEcheance.get(p.id)}
                       fac={factures.data?.facParEcheance.get(p.id)}
                       onAskRecouvrement={() => setConfirmRec(p)}
+                      onAskRecuperee={() => setRecuperee(p)}
                     />
                   ))}
                   {addingRow && (
@@ -467,6 +485,13 @@ export default function PaymentScheduleModal({ open, onClose, saleId, contactNam
 
       {/* Confirm delete */}
       <ConfirmRecouvrementDialog echeance={confirmRec} contactName={contactName} onClose={() => setConfirmRec(null)} />
+      <EcheanceRecupereeDialog
+        echeance={recuperee}
+        rec={recuperee ? factures.data?.recParEcheance.get(recuperee.id) : undefined}
+        contactName={contactName}
+        onClose={() => setRecuperee(null)}
+        onDone={() => { refetch(); factures.refetch(); }}
+      />
 
       <Dialog open={!!confirmDelete} onOpenChange={(v) => !v && setConfirmDelete(null)}>
         <DialogContent className="sm:max-w-md">
@@ -664,6 +689,7 @@ function ScheduleRow({
   rec,
   fac,
   onAskRecouvrement,
+  onAskRecuperee,
 }: {
   p: SchedulePayment;
   isNextTriggerable: boolean;
@@ -673,6 +699,7 @@ function ScheduleRow({
   rec?: FactureREC;
   fac?: FactureFAC;
   onAskRecouvrement: () => void;
+  onAskRecuperee: () => void;
 }) {
   const [editingDate, setEditingDate] = useState(false);
   const [editingAmount, setEditingAmount] = useState(false);
@@ -776,6 +803,11 @@ function ScheduleRow({
         <Badge variant="outline" className={`text-[10px] ${status.className}`}>
           {status.label}
         </Badge>
+        {isPaid && rec && (
+          <Badge variant="outline" className="ml-1 text-[10px] bg-amber-500/10 text-amber-300 border-amber-500/30" title="Payée après recouvrement">
+            Récupérée
+          </Badge>
+        )}
       </TableCell>
       <TableCell className="text-xs text-muted-foreground">
         {p.paid_at ? formatDateOnly(p.paid_at) : "—"}
@@ -785,6 +817,18 @@ function ScheduleRow({
       </TableCell>
       <TableCell className="text-right">
         <div className="flex items-center justify-end gap-1">
+          {p.status === "lost" && rec && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 gap-1 text-xs text-emerald-300 hover:text-emerald-200 hover:bg-emerald-500/10 border border-emerald-500/30 rounded-md"
+              onClick={onAskRecuperee}
+              title="Le cabinet a récupéré cette échéance : enregistrer l'encaissement"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Récupérée
+            </Button>
+          )}
           {isNextTriggerable && (
             <Button
               variant="ghost"
