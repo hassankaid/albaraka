@@ -12,7 +12,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { Users, UserPlus, RefreshCw, Search, Pencil, Sparkles, Inbox, ClipboardList } from "lucide-react";
+import { Users, UserPlus, RefreshCw, Search, Pencil, Sparkles, Inbox, ClipboardList, History } from "lucide-react";
+import ContactSheet from "@/components/ContactSheet";
 import LeadScoringPanel from "@/components/leads/LeadScoringPanel";
 import { formatDistanceToNow } from "date-fns";
 import { fr } from "date-fns/locale";
@@ -152,6 +153,10 @@ export default function ApporteurLeads() {
   // Mini-modale "Diagnostic Quiz" pour consulter les réponses scoring du lead
   // depuis l'interface apporteur (lecture seule, sans score ni catégorie).
   const [scoringLead, setScoringLead] = useState<LeadEnriched | null>(null);
+  // Parcours client (01/12/2026, demande de Sidali) : un Setter DM voit, en lecture
+  // seule, la même fiche contact que les collaborateurs (anciennes fiches, notes des
+  // setters précédents, calls) pour les personnes qui lui sont confiées.
+  const [parcoursContactId, setParcoursContactId] = useState<string | null>(null);
 
   const [editLead, setEditLead] = useState<LeadEnriched | null>(null);
   const [editStatus, setEditStatus] = useState("");
@@ -179,6 +184,11 @@ export default function ApporteurLeads() {
   // Valider une relance : mêmes droits que changer le statut (cf. RPC marquer_relance_faite)
   const peutRelancer = (l: LeadEnriched) =>
     l.assigned_to === profile?.id || (l.assigned_to === null && l.apporteur_id === profile?.id);
+
+  // La base n'ouvre le parcours qu'aux Setters DM, pour leurs leads attribués
+  // (mes_contacts_setter_dm) : même règle ici pour afficher le bouton.
+  const peutVoirParcours = (l: LeadEnriched) =>
+    estSetterDm && l.assigned_to === profile?.id && !!l.contact_id;
 
   const canEditStatus = !!editLead && (
     editLead.assigned_to === profile?.id ||
@@ -602,6 +612,18 @@ export default function ApporteurLeads() {
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-0.5">
+                        {peutVoirParcours(lead) && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 w-8 p-0"
+                            title="Parcours client : anciennes fiches, notes des setters précédents, calls"
+                            data-testid="bouton-parcours"
+                            onClick={() => setParcoursContactId(lead.contact_id!)}
+                          >
+                            <History className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="sm"
@@ -650,6 +672,16 @@ export default function ApporteurLeads() {
                     <div className="flex items-center gap-1.5 flex-shrink-0">
                       <StatutLead lead={lead} className="text-xs" />
                         {lead.status === STATUT_FOLLOW_UP && <BadgeFollowUp le={followUps.get(lead.id!)?.le} motif={followUps.get(lead.id!)?.motif} />}
+                      {peutVoirParcours(lead) && (
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setParcoursContactId(lead.contact_id!); }}
+                          className="h-6 w-6 inline-flex items-center justify-center rounded hover:bg-secondary/70 transition-colors"
+                          title="Parcours client"
+                        >
+                          <History className="h-3.5 w-3.5 text-muted-foreground" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={(e) => { e.stopPropagation(); setScoringLead(lead); }}
@@ -776,6 +808,17 @@ export default function ApporteurLeads() {
                 </p>
                 {editLead.contact_email && (
                   <p className="text-xs text-muted-foreground">{editLead.contact_email}</p>
+                )}
+                {peutVoirParcours(editLead) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-2 h-7 text-xs gap-1"
+                    onClick={() => setParcoursContactId(editLead.contact_id!)}
+                  >
+                    <History className="h-3.5 w-3.5" /> Voir son parcours et les notes des setters précédents
+                  </Button>
                 )}
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                   <div className="flex items-center gap-1.5">
@@ -948,6 +991,12 @@ export default function ApporteurLeads() {
           du lead pour aider l'apporteur à préparer son appel.
           Score et catégorie (tiède/chaud/froid) sont masqués — c'est de
           l'évaluation interne réservée au CEO. */}
+      <ContactSheet
+        contactId={parcoursContactId}
+        open={!!parcoursContactId}
+        onClose={() => setParcoursContactId(null)}
+      />
+
       <Dialog open={!!scoringLead} onOpenChange={(o) => { if (!o) setScoringLead(null); }}>
         <DialogContent className="bg-card border-border max-w-lg">
           <DialogHeader>
