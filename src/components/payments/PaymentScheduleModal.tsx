@@ -155,9 +155,18 @@ export default function PaymentScheduleModal({ open, onClose, saleId, contactNam
       .filter((p) => p.status === "lost" || p.status === "cancelled")
       .reduce((s, p) => s + p.amount, 0);
     const totalPlanned = paid + pendingLate + lost;
-    const remaining = (data?.total_amount_ht ?? 0) - paid;
-    return { paid, pendingLate, lost, totalPlanned, remaining };
-  }, [data]);
+    // Échéance récupérée par le recouvrement : l'écart entre la facture REC et
+    // le montant gardé (frais du cabinet, remboursement) n'est plus à planifier.
+    const fraisRecouvrement = all
+      .filter((p) => p.status === "paid")
+      .reduce((s, p) => {
+        const rec = factures.data?.recParEcheance.get(p.id);
+        const ecart = rec ? Number(rec.montant) - p.amount : 0;
+        return s + (ecart > 0 ? ecart : 0);
+      }, 0);
+    const remaining = Math.round(((data?.total_amount_ht ?? 0) - paid - fraisRecouvrement) * 100) / 100;
+    return { paid, pendingLate, lost, totalPlanned, remaining, fraisRecouvrement: Math.round(fraisRecouvrement * 100) / 100 };
+  }, [data, factures.data]);
 
   // Prochaine mensualité "déclenchable" : la première pending triée par due_date asc.
   // C'est la seule sur laquelle on autorise le bouton « Déclencher maintenant ».
@@ -350,6 +359,11 @@ export default function PaymentScheduleModal({ open, onClose, saleId, contactNam
               {totals.lost > 0 && (
                 <>
                   {" · "}Perdu : <strong className="text-zinc-400">{totals.lost.toLocaleString("fr-FR")} €</strong>
+                </>
+              )}
+              {totals.fraisRecouvrement > 0 && (
+                <>
+                  {" · "}Frais de recouvrement : <strong className="text-amber-300">{totals.fraisRecouvrement.toLocaleString("fr-FR")} €</strong>
                 </>
               )}
               {" · "}Restant à planifier : <strong>{totals.remaining.toLocaleString("fr-FR")} €</strong>
