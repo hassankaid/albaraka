@@ -13,6 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { libellePlateforme, resumePlateformes } from "@/lib/marketing/adsPlateformes";
+import ChangerSalaireDialog, { type PeriodeSalaire } from "@/components/dashboard/ChangerSalaireDialog";
 
 // ── Types ──
 interface FixedCharge {
@@ -177,6 +178,7 @@ export default function ChargesCard({
   dateRange,
 }: Props) {
   const [manageOpen, setManageOpen] = useState(false);
+  const [salaireAChanger, setSalaireAChanger] = useState<PeriodeSalaire | null>(null);
 
   // ── Salary form state ──
   const [salaryProfileId, setSalaryProfileId] = useState("");
@@ -327,14 +329,8 @@ export default function ChargesCard({
       payload.end_date = null;
     }
     const { error } = await (supabase.from("salary_periods" as any) as any).update(payload).eq("id", id);
-    if (error) toast({ title: "Erreur", description: error.message, variant: "destructive" });
-    else onRefreshSalaries();
-  };
-
-  const handleUpdateSalaryAmount = async (id: string, newAmount: number) => {
-    const { error } = await (supabase.from("salary_periods" as any) as any).update({ amount: newAmount }).eq("id", id);
-    if (error) toast({ title: "Erreur", description: error.message, variant: "destructive" });
-    else onRefreshSalaries();
+    if (error) toast({ title: "Changement refusé", description: error.message, variant: "destructive" });
+    onRefreshSalaries();
   };
 
   const handleEndSalary = async (id: string) => {
@@ -347,7 +343,7 @@ export default function ChargesCard({
 
   const handleDeleteSalary = async (id: string) => {
     const { error } = await (supabase.from("salary_periods" as any) as any).delete().eq("id", id);
-    if (error) toast({ title: "Erreur", description: error.message, variant: "destructive" });
+    if (error) toast({ title: "Suppression refusée", description: error.message, variant: "destructive" });
     else { toast({ title: "Période supprimée" }); onRefreshSalaries(); }
   };
 
@@ -727,17 +723,18 @@ export default function ChargesCard({
 
                           {/* Amount + actions */}
                           <div className="flex items-center gap-2 flex-shrink-0">
-                            <Input
-                              type="number"
-                              defaultValue={sp.amount}
-                              onBlur={(e) => {
-                                const v = parseFloat(e.target.value);
-                                if (v > 0 && v !== sp.amount) handleUpdateSalaryAmount(sp.id, v);
-                              }}
-                              onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
-                              className="w-20 h-8 text-sm text-right tabular-nums font-semibold"
-                            />
-                            <span className="text-xs text-muted-foreground whitespace-nowrap">€/mois</span>
+                            <span className="text-sm tabular-nums font-semibold whitespace-nowrap">{fmt(Number(sp.amount))}/mois</span>
+                            {isActive && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                data-testid="changer-montant"
+                                className="h-8 text-[11px] px-2.5 whitespace-nowrap"
+                                onClick={() => setSalaireAChanger(sp)}
+                              >
+                                Changer le montant
+                              </Button>
+                            )}
                             {isActive && (
                               <Button size="sm" variant="outline" className="h-8 text-[11px] px-2.5 whitespace-nowrap" onClick={() => handleEndSalary(sp.id)}>
                                 Clôturer
@@ -866,6 +863,12 @@ export default function ChargesCard({
           </Tabs>
         </DialogContent>
       </Dialog>
+
+      <ChangerSalaireDialog
+        periode={salaireAChanger}
+        onClose={() => setSalaireAChanger(null)}
+        onDone={onRefreshSalaries}
+      />
     </>
   );
 }

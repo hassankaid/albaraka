@@ -133,8 +133,14 @@ export default function AdminInvoices() {
     const { data: periods } = await (supabase.from("salary_periods" as any) as any)
       .select("id, profile_id, amount, start_date, end_date");
 
-    const activePeriods = ((periods || []) as any[]).filter((sp) => !sp.end_date || sp.end_date >= today);
-    const periodMap = new Map(activePeriods.map((sp) => [sp.profile_id, sp]));
+    // La période affichée est celle du mois facturé (mois précédent) ; à défaut,
+    // celle en cours aujourd'hui.
+    const moisFacture = `${genYear}-${String(genMonth + 1).padStart(2, "0")}-01`;
+    const all = (periods || []) as any[];
+    const couvre = (sp: any, d: string) => sp.start_date <= d && (!sp.end_date || sp.end_date >= d);
+    const periodMap = new Map<string, any>();
+    all.filter((sp) => !sp.end_date || sp.end_date >= today).forEach((sp) => periodMap.set(sp.profile_id, sp));
+    all.filter((sp) => couvre(sp, moisFacture)).forEach((sp) => periodMap.set(sp.profile_id, sp));
 
     const merged = ((profiles || []) as any[]).map((p) => {
       const sp = periodMap.get(p.id);
@@ -158,17 +164,27 @@ export default function AdminInvoices() {
 
     const today = new Date().toISOString().slice(0, 10);
 
+    // Un changement de montant s'applique à partir du mois facturé ici (le mois
+    // précédent) : les mois d'avant gardent leur fixe (RPC changer_salaire_fixe).
+    const moisFacture = `${genYear}-${String(genMonth + 1).padStart(2, "0")}-01`;
+
     if (amount && amount > 0) {
       if (profile.salary_period_id) {
-        // Update existing period
-        const { error } = await (supabase.from("salary_periods" as any) as any).update({ amount }).eq("id", profile.salary_period_id);
-        if (error) { toast({ title: "Erreur", description: error.message, variant: "destructive" }); return; }
+        const { data, error } = await (supabase as any).rpc("changer_salaire_fixe", {
+          p_period_id: profile.salary_period_id,
+          p_montant: amount,
+          p_a_partir_de: moisFacture,
+        });
+        if (error) { toast({ title: "Changement refusé", description: error.message, variant: "destructive" }); fetchSalaryProfiles(); return; }
+        if ((data?.deja_factures || []).length) {
+          toast({ title: "Fixe changé", description: "Ce mois est déjà facturé : la facture ne change pas toute seule." });
+        }
       } else {
-        // Create new period
-        const { error } = await (supabase.from("salary_periods" as any) as any).insert({ profile_id: profileId, amount, start_date: today });
+        // Nouveau salaire : il compte dès le mois facturé.
+        const { error } = await (supabase.from("salary_periods" as any) as any).insert({ profile_id: profileId, amount, start_date: moisFacture });
         if (error) { toast({ title: "Erreur", description: error.message, variant: "destructive" }); return; }
       }
-    } else if (profile.salary_period_id) {
+    } else if (profile.salary_period_id && !profile.end_date) {
       // Deactivate: set end_date to today
       const { error } = await (supabase.from("salary_periods" as any) as any).update({ end_date: today }).eq("id", profile.salary_period_id);
       if (error) { toast({ title: "Erreur", description: error.message, variant: "destructive" }); return; }
@@ -1143,6 +1159,7 @@ export default function AdminInvoices() {
             <DialogTitle>Salaires fixes mensuels</DialogTitle>
             <DialogDescription>
               Gérez les salaires fixes des collaborateurs et de l'agence marketing. Ces montants sont ajoutés automatiquement aux factures mensuelles.
+              {" "}Un nouveau montant s'applique à partir de {new Date(genYear, genMonth, 1).toLocaleDateString("fr-FR", { month: "long", year: "numeric" })} : les mois d'avant gardent le leur.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 max-h-[60vh] overflow-y-auto">
@@ -1166,7 +1183,8 @@ export default function AdminInvoices() {
                         const val = e.target.value === "" ? null : Number(e.target.value);
                         setSalaryProfiles(prev => prev.map(sp => sp.id === p.id ? { ...sp, amount: val } : sp));
                       }}
-                      onBlur={() => updateSalary(p.id, p.amount)}
+                      onFocus={(e) => (e.currentTarget.dataset.avant = String(p.amount ?? ""))}
+                      onBlur={(e) => { if (e.currentTarget.dataset.avant !== String(p.amount ?? "")) updateSalary(p.id, p.amount); }}
                       className="text-right text-sm h-8"
                     />
                   </div>
