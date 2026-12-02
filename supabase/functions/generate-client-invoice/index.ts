@@ -423,6 +423,14 @@ Deno.serve(async (req) => {
 
     const sale: any = payment.sales;
     const contact: any = payment.contacts;
+
+    // Échéance récupérée par le recouvrement (02/12/2026) : payments.amount a
+    // été ramené à ce que la société garde (base des commissions, frais du
+    // cabinet déduits). Le client, lui, a bien réglé son échéance : la facture
+    // reprend le montant de la facture REC (montant d'origine de l'échéance).
+    const { data: rec } = await supabase.from("factures_recouvrement")
+      .select("montant").eq("payment_id", payment_id).maybeSingle();
+    const montantFacture = rec?.montant != null ? Number(rec.montant) : Number(payment.amount);
     const contactId = contact?.id || sale?.contact_id || payment.contact_id;
     const saleId = sale?.id || payment.sale_id;
 
@@ -521,7 +529,7 @@ Deno.serve(async (req) => {
         client_postal_code: toUpperOrNull(buyerProfile?.postal_code),
         client_city: toUpperOrNull(buyerProfile?.city),
         client_country: toUpperOrNull(buyerProfile?.country),
-        amount: Number(payment.amount),
+        amount: montantFacture,
         payment_number: payment.payment_number,
         total_payments: payment.total_payments,
         product: libelleFacture(sale?.product),
@@ -550,7 +558,7 @@ Deno.serve(async (req) => {
         pdfBytes = await generateInvoicePdf({
           invoiceNumber,
           paidAt: payment.paid_at,
-          amount: Number(payment.amount),
+          amount: montantFacture,
           paymentNumber: payment.payment_number,
           totalPayments: payment.total_payments,
           // Libellé figé sur la facture (voir libelleFacture) : une régénération
@@ -637,7 +645,7 @@ Deno.serve(async (req) => {
       const emailHtml = buildInvoiceEmailHtml({
         clientName,
         invoiceNumber,
-        amount: Number(payment.amount),
+        amount: montantFacture,
         paidAt: payment.paid_at,
         product: sale?.product || "PASS AL BARAKA",
         paymentNumber: payment.payment_number,

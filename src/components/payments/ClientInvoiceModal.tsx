@@ -10,6 +10,8 @@
 //      marque email_sent_at.
 
 import { useState, useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -47,6 +49,24 @@ export default function ClientInvoiceModal({
   const ceoEmail = profile?.email || "";
   const [testEmail, setTestEmail] = useState<string>(ceoEmail);
   const [previewLoading, setPreviewLoading] = useState(false);
+
+  // Échéance récupérée par le recouvrement : le montant de l'échéance est la
+  // base des commissions (frais du cabinet déduits) ; la facture client reprend
+  // le montant de la facture REC (ce que le client a réglé).
+  const { data: montantRec } = useQuery({
+    queryKey: ["facture-rec-montant", paymentId],
+    enabled: open && !!paymentId,
+    queryFn: async () => {
+      const { data } = await (supabase as any)
+        .from("factures_recouvrement")
+        .select("montant")
+        .eq("payment_id", paymentId)
+        .maybeSingle();
+      return data?.montant != null ? Number(data.montant) : null;
+    },
+  });
+  const montantFacture = invoice?.amount != null ? Number(invoice.amount) : (montantRec ?? amount);
+  const recuperee = montantRec != null && montantRec !== amount;
 
   const hasInvoice = !!invoice;
   const hasPdf = !!invoice?.html_path;
@@ -128,8 +148,14 @@ export default function ClientInvoiceModal({
             Facture client
           </DialogTitle>
           <DialogDescription>
-            {clientName ?? "Client"} — {amount.toLocaleString("fr-FR")} €
+            {clientName ?? "Client"} — {montantFacture.toLocaleString("fr-FR")} €
             {paidAt && <> · payé le {formatDateOnly(paidAt)}</>}
+            {recuperee && (
+              <span className="block mt-1 text-xs" data-testid="note-recouvrement">
+                Récupérée par le recouvrement : la facture reprend le montant de l'échéance. Base des commissions :{" "}
+                {amount.toLocaleString("fr-FR")} €.
+              </span>
+            )}
           </DialogDescription>
         </DialogHeader>
 
