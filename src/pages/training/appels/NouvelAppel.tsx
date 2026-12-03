@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, Check, CheckCircle2, FileAudio, Loader2, Search, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, FileAudio, Loader2, Mic, Search, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,8 +21,20 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
-import { EXTENSIONS_APPEL, verifierFichier } from "@/hooks/useAppels";
-import { chercherMesLeads, deposerEnregistrement, soumettreAppel, supprimerMonAppel, useMesAppels, useMonAppel, type LeadEleve } from "@/hooks/useMesAppels";
+import { EXTENSIONS_APPEL, televerser, verifierFichier } from "@/hooks/useAppels";
+import {
+  chercherMesLeads,
+  creerBrouillon,
+  effacerMorceaux,
+  recupererEnregistrement,
+  sauverMorceau,
+  soumettreAppel,
+  supprimerMonAppel,
+  useMesAppels,
+  useMonAppel,
+  type LeadEleve,
+} from "@/hooks/useMesAppels";
+import { EnregistreurAppel } from "@/components/appels/EnregistreurAppel";
 import { nomType } from "@/lib/appels/retour";
 import {
   envoisRestants,
@@ -33,6 +45,7 @@ import {
   RESULTATS,
   roleDuType,
   ROLES,
+  TYPES_MIME_APPEL,
   typesDuRole,
   type NatureAppel,
   type ResultatAppel,
@@ -40,6 +53,7 @@ import {
 } from "@/lib/appels/eleve";
 
 type Etape = "appel" | "enregistrement" | "auto_analyse" | "envoye";
+type Mode = "micro" | "fichier";
 type Depot = { etat: "attente" } | { etat: "en_cours"; pourcent: number } | { etat: "fait"; id: string } | { etat: "erreur"; message: string };
 
 const taille = (o: number) => (o > 1024 * 1024 ? `${(o / 1024 / 1024).toFixed(1).replace(".", ",")} Mo` : `${Math.round(o / 1024)} Ko`);
@@ -92,6 +106,11 @@ export default function NouvelAppel() {
   const [rechercheLead, setRechercheLead] = useState("");
   const [leads, setLeads] = useState<LeadEleve[]>([]);
 
+  // « Enregistrer maintenant » ou « Déposer un fichier »
+  const [mode, setMode] = useState<Mode | null>(null);
+  // le brouillon existe dès le début d'un enregistrement (pour sauvegarder les morceaux), ou au dépôt du fichier
+  const brouillonCree = useRef<{ id: string; chemin: string } | null>(null);
+  const [recupere, setRecupere] = useState<"non" | "en_cours" | "oui" | "perdu">("non");
   const [fichier, setFichier] = useState<File | null>(null);
   const [erreurFichier, setErreurFichier] = useState<string | null>(null);
   const [depot, setDepot] = useState<Depot>({ etat: "attente" });
@@ -106,15 +125,30 @@ export default function NouvelAppel() {
   const [confirmation, setConfirmation] = useState(false);
   const [envoi, setEnvoi] = useState(false);
 
-  // reprise d'un brouillon : l'enregistrement est déjà sur la plateforme, il reste l'auto-analyse
+  // Reprise d'un brouillon. Le fichier complet est déjà sur la plateforme : il reste l'auto-analyse.
+  // Sinon l'enregistrement a été coupé (onglet fermé, connexion perdue) : on le reconstitue à partir
+  // des morceaux sauvegardés, jusqu'à l'instant de la coupure.
   useEffect(() => {
-    if (!brouillon || brouillon.etat !== "brouillon") return;
+    if (!brouillon || brouillon.etat !== "brouillon" || brouillonCree.current) return;
     setNature(brouillon.nature);
     setRole(roleDuType(brouillon.type_appel));
     setTypeAppel(brouillon.type_appel);
     setHorsCrm(brouillon.hors_crm);
-    setDepot({ etat: "fait", id: brouillon.id });
-    setEtape("auto_analyse");
+    brouillonCree.current = { id: brouillon.id, chemin: brouillon.fichier_path ?? "" };
+    if (brouillon.fichier_present) {
+      setDepot({ etat: "fait", id: brouillon.id });
+      setEtape("auto_analyse");
+      return;
+    }
+    setMode("micro");
+    setEtape("enregistrement");
+    setRecupere("en_cours");
+    recupererEnregistrement(brouillon.id, brouillon.fichier_path ?? "")
+      .then((f) => {
+        setFichier(f);
+        setRecupere(f ? "oui" : "perdu");
+      })
+      .catch(() => setRecupere("perdu"));
   }, [brouillon]);
 
   // les leads de l'élève (vrai appel)
@@ -151,24 +185,37 @@ export default function NouvelAppel() {
     }
   }
 
+  const nouvelAppel = (capture: "fichier" | "micro") => ({ nature: nature!, typeAppel: typeAppel!, leadId: lead?.id ?? null, horsCrm, capture });
+
   // « Valider l'enregistrement » : le fichier part sur la plateforme (en brouillon) pendant que
   // l'élève remplit son auto-analyse.
-  function validerEnregistrement() {
+  async function validerEnregistrement() {
     if (!fichier || !nature || !typeAppel) return;
     setEtape("auto_analyse");
     setDepot({ etat: "en_cours", pourcent: 0 });
-    deposerEnregistrement({ fichier, nature, typeAppel, leadId: lead?.id ?? null, horsCrm, capture: "fichier" }, (pourcent) => setDepot({ etat: "en_cours", pourcent }))
-      .then(({ id }) => {
-        setDepot({ etat: "fait", id });
-        qc.invalidateQueries({ queryKey: ["mes-appels"] });
-      })
-      .catch((e) => setDepot({ etat: "erreur", message: e instanceof Error ? e.message : "L'envoi du fichier a échoué." }));
+    try {
+      const ext = verifierFichier(fichier);
+      // fichier déposé : le brouillon est créé ici ; enregistrement : il existe depuis le début
+      brouillonCree.current ??= await creerBrouillon(nouvelAppel("fichier"), ext, fichier.name);
+      const { id, chemin } = brouillonCree.current;
+      await televerser(chemin, fichier, TYPES_MIME_APPEL[ext], (pourcent) => setDepot({ etat: "en_cours", pourcent }));
+      effacerMorceaux(id).catch(() => undefined);
+      setDepot({ etat: "fait", id });
+      qc.invalidateQueries({ queryKey: ["mes-appels"] });
+    } catch (e) {
+      setDepot({ etat: "erreur", message: e instanceof Error ? e.message : "L'envoi du fichier a échoué." });
+    }
   }
 
+  // « Supprimer et recommencer » : l'enregistrement et son brouillon disparaissent.
   async function recommencer() {
-    if (depot.etat === "fait") await supprimerMonAppel(depot.id).catch(() => undefined);
+    const b = brouillonCree.current;
+    brouillonCree.current = null;
+    if (b) await supprimerMonAppel(b.id).catch(() => undefined);
     qc.invalidateQueries({ queryKey: ["mes-appels"] });
     setFichier(null);
+    setRecupere("non");
+    setMode(null);
     setDepot({ etat: "attente" });
     setEtape(brouillonId ? "appel" : "enregistrement");
     if (brouillonId) navigate("/training/role-play/nouvel-appel", { replace: true });
@@ -356,7 +403,64 @@ export default function NouvelAppel() {
             {lead ? ` · ${lead.nom}` : horsCrm ? " · prospect hors CRM" : ""}
           </p>
 
-          {!fichier ? (
+          {recupere === "en_cours" && (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="recuperation">
+              <Loader2 className="h-4 w-4 animate-spin" /> On retrouve ton enregistrement…
+            </p>
+          )}
+          {recupere === "oui" && (
+            <p className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm" data-testid="enregistrement-retrouve">
+              Ton enregistrement a été interrompu, mais il a été retrouvé jusqu'à l'instant de la coupure. Réécoute-le, puis valide-le ou recommence.
+            </p>
+          )}
+          {recupere === "perdu" && (
+            <div className="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm" data-testid="enregistrement-perdu">
+              <p>Cet enregistrement n'a pas pu être retrouvé : rien n'avait encore été sauvegardé.</p>
+              <Button size="sm" variant="outline" onClick={recommencer}>
+                Recommencer
+              </Button>
+            </div>
+          )}
+
+          {!fichier && recupere === "non" && !mode && (
+            <div className="grid gap-2 sm:grid-cols-2" data-testid="choix-mode">
+              <Choix actif={false} onClick={() => setMode("micro")} testid="mode-micro">
+                <p className="flex items-center gap-2 font-semibold">
+                  <Mic className="h-4 w-4 text-primary" /> Enregistrer maintenant
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {nature === "vrai" ? "Ton téléphone en haut-parleur, cet appareil enregistre les deux voix." : "Avec le micro de cet appareil, pendant ton roleplay."}
+                </p>
+              </Choix>
+              <Choix actif={false} onClick={() => setMode("fichier")} testid="mode-fichier">
+                <p className="flex items-center gap-2 font-semibold">
+                  <Upload className="h-4 w-4 text-primary" /> Déposer un fichier
+                </p>
+                <p className="text-xs text-muted-foreground">Un appel déjà enregistré ailleurs : téléphone, WhatsApp, visio.</p>
+              </Choix>
+            </div>
+          )}
+
+          {!fichier && recupere === "non" && mode === "micro" && (
+            <>
+              <EnregistreurAppel
+                vraiAppel={nature === "vrai"}
+                onDemarrer={async (format) => {
+                  brouillonCree.current = await creerBrouillon(nouvelAppel("micro"), format.ext, null);
+                  qc.invalidateQueries({ queryKey: ["mes-appels"] });
+                }}
+                onMorceau={(morceau, n) => (brouillonCree.current ? sauverMorceau(brouillonCree.current.id, n, morceau) : Promise.resolve())}
+                onTermine={setFichier}
+              />
+              {!brouillonCree.current && (
+                <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setMode(null)}>
+                  ← Déposer plutôt un fichier
+                </Button>
+              )}
+            </>
+          )}
+
+          {fichier || recupere !== "non" || mode !== "fichier" ? null : (
             <>
               <button
                 type="button"
@@ -386,8 +490,13 @@ export default function NouvelAppel() {
                   {erreurFichier}
                 </p>
               )}
+              <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setMode(null)}>
+                ← Enregistrer plutôt maintenant
+              </Button>
             </>
-          ) : (
+          )}
+
+          {fichier && (
             <div className="space-y-4" data-testid="reecoute">
               <div className="flex items-center gap-3 rounded-xl border border-border px-4 py-3">
                 <FileAudio className="h-5 w-5 shrink-0 text-primary" />
@@ -404,7 +513,7 @@ export default function NouvelAppel() {
                 </p>
               </div>
               <div className="flex flex-wrap justify-between gap-2">
-                <Button variant="outline" className="gap-2" onClick={() => setFichier(null)} data-testid="supprimer-recommencer">
+                <Button variant="outline" className="gap-2" onClick={() => (brouillonCree.current ? recommencer() : setFichier(null))} data-testid="supprimer-recommencer">
                   <Trash2 className="h-4 w-4" /> Supprimer et recommencer
                 </Button>
                 <Button size="lg" onClick={validerEnregistrement} data-testid="valider-enregistrement">
@@ -414,9 +523,11 @@ export default function NouvelAppel() {
             </div>
           )}
 
-          <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setEtape("appel")}>
-            ← Modifier les informations de l'appel
-          </Button>
+          {!brouillonCree.current && (
+            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setEtape("appel")}>
+              ← Modifier les informations de l'appel
+            </Button>
+          )}
         </div>
       )}
 

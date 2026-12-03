@@ -67,6 +67,10 @@ export interface AppelEleveDetail extends AppelEleve {
   voix_inversees: boolean;
   transcription: { tours: import("@/lib/appels/retour").Tour[] } | null;
   message: string | null;
+  /** le fichier complet est arrivé sur la plateforme */
+  fichier_present: boolean;
+  /** morceaux sauvegardés pendant un enregistrement (reprise après une coupure) */
+  morceaux: number;
 }
 
 export interface MesAppels {

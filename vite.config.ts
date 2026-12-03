@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 
@@ -13,6 +13,56 @@ const siteVitrineEnDev = (): Plugin => ({
     server.middlewares.use((req, _res, next) => {
       if (req.url && /^\/site-vitrine(\/|\?|$)/.test(req.url)) req.url = "/vitrine.html";
       next();
+    });
+  },
+});
+
+/**
+ * En développement seulement : `/api/appels/demarrer` (la fonction Vercel qui lance la machine
+ * d'analyse d'appels) est servie par le serveur de dev, avec le code de la branche en cours.
+ * Sans elle, on ne peut pas essayer en local un changement de `api/appels/demarrer.ts` ou de
+ * `studio/appel.py`. Inactive tant que `.env.local` ne contient pas le jeton de l'équipe Vercel
+ * (`VERCEL_TOKEN_SIDALI`) et l'identifiant de la machine modèle (`STUDIO_SNAPSHOT_ID`).
+ */
+const apiAppelsEnDev = (): Plugin => ({
+  name: "api-appels-en-dev",
+  apply: "serve",
+  configureServer(server) {
+    server.middlewares.use("/api/appels/demarrer", async (req, res) => {
+      const repondre = (statut: number, corps: string) => {
+        res.statusCode = statut;
+        res.setHeader("Content-Type", "application/json");
+        res.end(corps);
+      };
+      try {
+        const env = loadEnv("development", process.cwd(), "");
+        if (!env.VERCEL_TOKEN_SIDALI || !env.STUDIO_SNAPSHOT_ID || !env.OPENROUTER_API_KEY) {
+          return repondre(501, JSON.stringify({ error: "La machine d'analyse n'est pas réglée sur ce poste (.env.local)." }));
+        }
+        Object.assign(process.env, {
+          SUPABASE_URL: env.SUPABASE_URL || env.VITE_SUPABASE_URL,
+          SUPABASE_ANON_KEY: env.SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_PUBLISHABLE_KEY,
+          OPENROUTER_API_KEY: env.OPENROUTER_API_KEY,
+          STUDIO_SNAPSHOT_ID: env.STUDIO_SNAPSHOT_ID,
+          VERCEL_TOKEN: env.VERCEL_TOKEN_SIDALI,
+          // les mêmes identifiants que .github/workflows/deploy-vercel.yml
+          VERCEL_TEAM_ID: "team_IB53JoQrPw32AvDZpMewnrno",
+          VERCEL_PROJECT_ID: "prj_vyHnBgqnWqtXIWj3Y4SNAqsETEMl",
+        });
+        const morceaux: Buffer[] = [];
+        for await (const m of req) morceaux.push(m as Buffer);
+        const { POST } = await server.ssrLoadModule("/api/appels/demarrer.ts");
+        const reponse: Response = await POST(
+          new Request("http://localhost/api/appels/demarrer", {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: String(req.headers.authorization ?? "") },
+            body: Buffer.concat(morceaux),
+          }),
+        );
+        repondre(reponse.status, await reponse.text());
+      } catch (e) {
+        repondre(500, JSON.stringify({ error: e instanceof Error ? e.message : String(e) }));
+      }
     });
   },
 });
@@ -69,7 +119,7 @@ export default defineConfig(({ command }) => ({
       overlay: false,
     },
   },
-  plugins: [react(), siteVitrineEnDev(), plateformeSousAppHtml(), versionPubliee()],
+  plugins: [react(), siteVitrineEnDev(), apiAppelsEnDev(), plateformeSousAppHtml(), versionPubliee()],
   build: {
     rollupOptions: {
       // Deux applications, deux portes d'entrée : la plateforme (et les

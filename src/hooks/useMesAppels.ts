@@ -3,7 +3,8 @@
 // qui lui est destiné (jamais l'analyse de l'IA ni la note).
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { BUCKET_APPELS, demarrerAppel, televerser, verifierFichier } from "@/hooks/useAppels";
+import { BUCKET_APPELS, demarrerAppel } from "@/hooks/useAppels";
+import { cheminMorceau, ordonnerMorceaux } from "@/lib/appels/enregistreur";
 import {
   modeEssai,
   REGLAGES_PAR_DEFAUT,
@@ -63,25 +64,53 @@ export interface NouvelAppel {
   capture: "fichier" | "micro" | "visio";
 }
 
-/**
- * Crée le brouillon et dépose l'enregistrement. Rien ne part au coach à ce stade : l'élève doit
- * encore remplir son auto-analyse et confirmer (soumettreAppel).
- */
-export async function deposerEnregistrement(p: NouvelAppel & { fichier: File }, onProgres: (pourcent: number) => void): Promise<{ id: string; chemin: string }> {
-  const ext = verifierFichier(p.fichier);
+/** Crée le brouillon de l'appel (rien ne part au coach) et renvoie où déposer l'enregistrement. */
+export async function creerBrouillon(p: NouvelAppel, ext: string, nomFichier: string | null): Promise<{ id: string; chemin: string }> {
   const { data, error } = await db.rpc("appel_eleve_creer", {
     p_nature: p.nature,
     p_type: p.typeAppel,
     p_ext: ext,
-    p_fichier_nom: p.fichier.name,
+    p_fichier_nom: nomFichier,
     p_lead_id: p.nature === "vrai" ? p.leadId : null,
     p_hors_crm: p.nature === "vrai" && p.horsCrm,
     p_capture: p.capture,
     p_essai: modeEssai(),
   });
   if (error) throw error;
-  await televerser(data.chemin, p.fichier, TYPES_MIME_APPEL[ext], onProgres);
   return data;
+}
+
+/** Pendant un enregistrement : sauvegarde un morceau (10 s de son) sur la plateforme. */
+export async function sauverMorceau(appelId: string, n: number, morceau: Blob) {
+  const { error } = await supabase.storage.from(BUCKET_APPELS).upload(cheminMorceau(appelId, n), morceau, { contentType: "application/octet-stream", upsert: true });
+  if (error) throw error;
+}
+
+/** L'enregistrement complet est arrivé : les morceaux de secours ne servent plus. */
+export async function effacerMorceaux(appelId: string) {
+  const { data } = await supabase.storage.from(BUCKET_APPELS).list(`${appelId}/morceaux`, { limit: 1000 });
+  if (data?.length) await supabase.storage.from(BUCKET_APPELS).remove(data.map((f) => `${appelId}/morceaux/${f.name}`));
+}
+
+/**
+ * Après une coupure (onglet fermé, connexion perdue) : reconstitue l'enregistrement à partir des
+ * morceaux sauvegardés, jusqu'à l'instant de la coupure. Renvoie null s'il n'y en a aucun.
+ */
+export async function recupererEnregistrement(appelId: string, chemin: string): Promise<File | null> {
+  const stockage = supabase.storage.from(BUCKET_APPELS);
+  const { data, error } = await stockage.list(`${appelId}/morceaux`, { limit: 1000, sortBy: { column: "name", order: "asc" } });
+  if (error) throw error;
+  const noms = ordonnerMorceaux((data ?? []).map((f) => f.name));
+  if (!noms.length) return null;
+  const blobs: Blob[] = [];
+  for (const nom of noms) {
+    const { data: blob, error: e } = await stockage.download(`${appelId}/morceaux/${nom}`);
+    if (e || !blob) throw e ?? new Error("Un morceau de l'enregistrement est illisible.");
+    blobs.push(blob);
+  }
+  const ext = chemin.split(".").pop() ?? "webm";
+  const type = TYPES_MIME_APPEL[ext] ?? "audio/webm";
+  return new File([new Blob(blobs, { type })], `enregistrement-recupere.${ext}`, { type });
 }
 
 /** L'élève confirme l'envoi au coach, puis la transcription démarre toute seule. */
@@ -101,8 +130,11 @@ export async function soumettreAppel(p: { id: string; bien: string; bloque: stri
 
 /** Supprime un brouillon (ou un appel à refaire) : ses fichiers, puis sa ligne. */
 export async function supprimerMonAppel(id: string) {
+  await effacerMorceaux(id).catch(() => undefined);
   const { data: fichiers } = await supabase.storage.from(BUCKET_APPELS).list(id);
-  if (fichiers?.length) await supabase.storage.from(BUCKET_APPELS).remove(fichiers.map((f) => `${id}/${f.name}`));
+  // un dossier (« morceaux ») n'a pas d'identifiant : on ne supprime que les fichiers
+  const noms = (fichiers ?? []).filter((f) => f.id).map((f) => `${id}/${f.name}`);
+  if (noms.length) await supabase.storage.from(BUCKET_APPELS).remove(noms);
   const { error } = await db.rpc("appel_eleve_supprimer", { p_id: id });
   if (error) throw error;
 }
