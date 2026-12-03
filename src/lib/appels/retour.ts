@@ -28,6 +28,8 @@ export interface Etape {
   citations?: Citation[];
   /** étape notée par une liste (fin d'appel) : la note vient des points cochés */
   liste?: PointListe[];
+  /** l'étape n'a pas eu lieu (roleplay arrêté avant) : elle ne compte pas dans la note */
+  non_jouee?: boolean;
 }
 
 export interface Regle extends Citation {
@@ -210,9 +212,14 @@ const arrondi = (x: number) => Math.round(x * 10) / 10;
 /** « 1 point » ou « 3 points » : la pénalité d'enregistrement est réglée dans le référentiel. */
 export const pointsEnMoins = (n: number) => `${n} point${n > 1 ? "s" : ""}`;
 
-/** Note sur 100 : chaque note sur 10 × son poids, moins la pénalité (enregistrement non annoncé). */
+/**
+ * Note sur 100 : chaque note sur 10 × son poids, moins la pénalité (enregistrement non annoncé).
+ * Une étape non jouée (roleplay arrêté avant) est laissée de côté : les poids des étapes jouées sont ramenés à 100.
+ */
 export function recalculer(a: Analyse): Analyse {
-  const noteEtapes = a.etapes.reduce((s, e) => s + Math.max(0, Math.min(10, e.note)) * e.poids, 0) / 10;
+  const jouees = a.etapes.filter((e) => !e.non_jouee);
+  const poids = jouees.reduce((s, e) => s + e.poids, 0);
+  const noteEtapes = poids ? (jouees.reduce((s, e) => s + Math.max(0, Math.min(10, e.note)) * e.poids, 0) * 10) / poids : 0;
   return { ...a, note_etapes: arrondi(noteEtapes), note_globale: arrondi(Math.max(0, noteEtapes - (a.penalite || 0))) };
 }
 

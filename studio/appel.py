@@ -408,7 +408,7 @@ SCHEMA_COACH = """{
  "type_coherent": true, "remarque_type": "", "prospect_informe": false,
  "prospect_absent": false, "clos_sans_budget": false,
  "erreurs_critiques": [{"titre":"","explication":"","tour":0,"citation":""}],
- "etapes": [{"code":"P1","nom":"","note":0,"justification":"","citations":[{"tour":0,"texte":""}]}],
+ "etapes": [{"code":"P1","nom":"","note":0,"non_jouee":false,"justification":"","citations":[{"tour":0,"texte":""}]}],
  "retour": {
   "verdict": "",
   "point_principal": null,
@@ -421,6 +421,7 @@ SCHEMA_COACH = """{
 
 CONSIGNE_COACH = """# Ce que tu rends
 - « etapes » : une note sur 10 et une justification courte par étape. Elles sont pour le coach seulement, l'élève ne voit pas de note.
+- « non_jouee » : true UNIQUEMENT si l'étape n'a pas eu lieu du tout parce que l'appel s'arrête avant (roleplay partiel) ; elle ne compte alors pas dans la note. Une étape que l'élève aurait dû faire et qu'il a sautée n'est PAS « non jouée » : elle vaut 0.
 - « prospect_absent » : true si le prospect a dit qu'il ne pourra pas être présent à la conférence.
 - « clos_sans_budget » : true si le setter a clos l'appel parce que le prospect n'a pas de budget (un appel court pour cette raison est un BON appel).
 - « retour » : le retour que l'élève lira, EXACTEMENT au format des retours de la coach (section « Format du retour » du référentiel et ses modèles) :
@@ -771,6 +772,10 @@ def verifier(analyse, tours, ctx, mesures):
                          for g in ref["grille"]]
     for e in analyse["etapes"]:
         e["note"] = max(0.0, min(10.0, float(e.get("note") or 0)))
+        # étape qui n'a pas eu lieu (roleplay arrêté avant) : hors de la note ; jamais pour une étape à liste
+        e["non_jouee"] = bool(e.get("non_jouee")) and coach and not poids[e["code"]].get("liste")
+        if e["non_jouee"]:
+            e["note"], e["justification"] = 0.0, (e.get("justification") or "").strip() or "Étape non jouée dans cet appel."
     # étapes à liste (fin d'appel) : la note vient des points cochés, jamais de l'IA
     recues = {l.get("code"): l for l in analyse.get("listes") or [] if isinstance(l, dict)}
     absent = bool(analyse.get("prospect_absent"))
@@ -780,7 +785,9 @@ def verifier(analyse, tours, ctx, mesures):
         if g.get("liste"):
             e["note"], e["liste"], e["justification"] = noter_liste(g, recues.get(e["code"]), ok, absent)
     analyse.pop("listes", None)
-    note_etapes = sum(e["note"] * e["poids"] for e in analyse["etapes"]) / 10
+    # la note porte sur les étapes jouées : leurs poids sont ramenés à 100
+    poids_joues = sum(e["poids"] for e in analyse["etapes"] if not e["non_jouee"])
+    note_etapes = sum(e["note"] * e["poids"] for e in analyse["etapes"] if not e["non_jouee"]) * 10 / poids_joues if poids_joues else 0.0
     informe = bool(ctx.get("prospect_informe")) or bool(analyse.get("prospect_informe"))
     penalite = 0 if informe else float(ref.get("penalite_enregistrement") or 0)
     duree = mesures["duree_s"]

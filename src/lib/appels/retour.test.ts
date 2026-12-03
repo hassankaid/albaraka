@@ -33,6 +33,16 @@ describe("la note", () => {
     expect(corrige.note_etapes).toBe(80);
     expect(corrige.note_globale).toBe(77);
     expect(recalculer({ ...ia, penalite: 0 }).note_globale).toBe(77);
+    // roleplay arrêté avant la fin : l'étape non jouée ne tire pas la note vers le bas
+    const partiel = recalculer({
+      ...ia,
+      penalite: 0,
+      etapes: [
+        { code: "C1", nom: "Découverte", poids: 40, note: 6, justification: "" },
+        { code: "C2", nom: "Offre", poids: 60, note: 0, justification: "Étape non jouée dans cet appel.", non_jouee: true },
+      ],
+    });
+    expect(partiel.note_etapes).toBe(60);
   });
 });
 

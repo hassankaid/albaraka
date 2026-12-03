@@ -284,6 +284,25 @@ export function ValidationAppel({
                     {e.code} {e.nom}
                   </p>
                   <p className="text-xs text-muted-foreground">{e.poids} %</p>
+                  {/* roleplay arrêté avant cette étape : le coach décide si elle compte */}
+                  {(e.non_jouee || ia.etapes[i]?.non_jouee) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        maj((x) => {
+                          x.etapes[i].non_jouee = !x.etapes[i].non_jouee;
+                          return x;
+                        })
+                      }
+                      className={cn(
+                        "mt-1 rounded-full border px-2 py-0.5 text-[11px]",
+                        e.non_jouee ? "border-border bg-muted text-muted-foreground" : "border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                      )}
+                      title="Une étape non jouée ne compte pas dans la note"
+                    >
+                      {e.non_jouee ? "Non jouée : hors de la note" : "Comptée dans la note"}
+                    </button>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-start">
                   <div className="inline-flex items-center overflow-hidden rounded-lg border border-border">
