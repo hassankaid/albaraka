@@ -125,15 +125,50 @@ def objet_json(texte):
 
 
 # ---------------------------------------------------------------- son
+PART_AUDIBLE_MIN = 0.10  # un appel normal : 60 à 80 % ; un micro qui ne capte rien : moins de 5 %
+
+
+def part_audible(wav):
+    """La part de l'enregistrement où l'on entend quelque chose (tranches de 50 ms au-dessus de −40 dB)."""
+    a, sr = lire_wav(wav)
+    n = max(1, int(sr * 0.05))
+    if len(a) < n:
+        return 0.0
+    tranches = (np.asarray(a[:len(a) // n * n], dtype=np.float32) / 32768).reshape(-1, n)  # lire_wav rend des entiers 16 bits
+    rms = np.sqrt((tranches ** 2).mean(axis=1))
+    return float((rms > 0.01).mean())
+
+
+def duree_du_son(chemin):
+    """La durée en secondes, ou None si le fichier ne la porte pas (un enregistrement fait par un
+    navigateur n'a pas de durée dans son en-tête : ffprobe répond « N/A »)."""
+    brut = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", chemin],
+                          capture_output=True, text=True).stdout.strip()
+    try:
+        return float(brut)
+    except ValueError:
+        return None
+
+
 def preparer_son(source):
-    duree = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", source],
-                                 capture_output=True, text=True, check=True).stdout.strip() or 0)
-    if duree <= 0:
+    annoncee = duree_du_son(source)
+    if annoncee is not None and annoncee > DUREE_MAX_S:
+        raise ValueError(f"L'appel dure {int(annoncee // 60)} min : la limite est de 90 min.")
+    wav, mp3 = f"{DOSSIER}/appel.wav", f"{DOSSIER}/appel.mp3"
+    # -t : un fichier sans durée annoncée ne peut pas dépasser la limite non plus
+    conversion = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", source, "-vn", "-ac", "1", "-ar", "16000",
+                                 "-t", str(DUREE_MAX_S + 60), wav], capture_output=True, text=True)
+    # la durée qui fait foi est celle du son converti
+    duree = duree_du_son(wav) if conversion.returncode == 0 else None
+    if not duree or duree <= 0:
         raise ValueError("Le fichier ne contient pas de son lisible.")
     if duree > DUREE_MAX_S:
         raise ValueError(f"L'appel dure {int(duree // 60)} min : la limite est de 90 min.")
-    wav, mp3 = f"{DOSSIER}/appel.wav", f"{DOSSIER}/appel.mp3"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", source, "-vn", "-ac", "1", "-ar", "16000", wav], check=True)
+    if part_audible(wav) < PART_AUDIBLE_MIN:
+        # sans ce contrôle, la transcription « invente » des mots sur du silence et l'erreur tombe plus loin,
+        # avec un message trompeur (essai du 03/12/2026 : micro qui n'avait rien capté)
+        raise ValueError("On n'entend presque rien dans cet enregistrement : le micro n'a pas capté les voix. "
+                         "Vérifie le volume et refais l'enregistrement.")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-b:a", "48k", mp3], check=True)
     return duree, wav, mp3
 

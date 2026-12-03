@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 import { chrono, DUREE_MORCEAU_MS, formatEnregistrement, messageMicro, type FormatEnregistrement } from "@/lib/appels/enregistreur";
 
 type Etat = "pret" | "demande" | "en_cours" | "arret" | "erreur";
+/** Au bout de 8 secondes sans rien capter, on prévient l'élève. */
+const SILENCE_MS = 8000;
 
 export function EnregistreurAppel({
   vraiAppel,
@@ -33,6 +35,9 @@ export function EnregistreurAppel({
   const [sauveLe, setSauveLe] = useState<number | null>(null);
   const [maintenant, setMaintenant] = useState(Date.now());
   const [enRetard, setEnRetard] = useState(0);
+  // le dernier instant où le micro a capté quelque chose (pour prévenir si on n'entend rien)
+  const dernierSon = useRef(0);
+  const [muet, setMuet] = useState(false);
 
   const format = useRef<FormatEnregistrement | null>(formatEnregistrement());
   const flux = useRef<MediaStream | null>(null);
@@ -61,6 +66,7 @@ export function EnregistreurAppel({
     const t = setInterval(() => {
       setEcoule(Date.now() - debut.current);
       setMaintenant(Date.now());
+      setMuet(Date.now() - dernierSon.current > SILENCE_MS);
     }, 500);
     return () => clearInterval(t);
   }, [etat]);
@@ -121,6 +127,7 @@ export function EnregistreurAppel({
         let max = 0;
         for (const v of donnees) max = Math.max(max, Math.abs(v - 128));
         setNiveau(Math.min(1, max / 64));
+        if (max / 64 > 0.08) dernierSon.current = Date.now();
         animation.current = requestAnimationFrame(mesurer);
       };
       mesurer();
@@ -153,6 +160,8 @@ export function EnregistreurAppel({
       onTermine(new File([blob], `enregistrement-${date}.${format.current!.ext}`, { type: blob.type }));
     };
     debut.current = Date.now();
+    dernierSon.current = Date.now();
+    setMuet(false);
     setEcoule(0);
     r.start(DUREE_MORCEAU_MS);
     setEtat("en_cours");
@@ -211,6 +220,15 @@ export function EnregistreurAppel({
               "Première sauvegarde dans quelques secondes…"
             )}
           </p>
+          {muet && (
+            <p className="flex items-start gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm" role="alert" data-testid="micro-muet">
+              <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <span>
+                On n'entend presque rien depuis quelques secondes. Rapproche-toi du micro{vraiAppel ? ", monte le volume du haut-parleur de ton téléphone" : ""} et vérifie
+                que le bon micro est choisi dans ton navigateur.
+              </span>
+            </p>
+          )}
           <Button size="lg" variant="destructive" className="w-full gap-2" onClick={arreter} disabled={etat === "arret"} data-testid="arreter-enregistrement">
             {etat === "arret" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Square className="h-4 w-4 fill-current" />} Arrêter l'enregistrement
           </Button>

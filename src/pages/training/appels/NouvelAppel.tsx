@@ -507,7 +507,25 @@ export default function NouvelAppel() {
               </div>
               <div>
                 <p className="mb-1.5 text-sm font-semibold">Réécoute ton appel avant de l'envoyer</p>
-                {ecoute && <audio src={ecoute} controls preload="metadata" className="w-full" />}
+                {ecoute && (
+                  <audio
+                    src={ecoute}
+                    controls
+                    preload="metadata"
+                    className="w-full"
+                    // Un enregistrement fait par le navigateur n'annonce pas sa durée : aller à la fin la fait calculer.
+                    onLoadedMetadata={(e) => {
+                      const a = e.currentTarget;
+                      if (Number.isFinite(a.duration)) return;
+                      const revenir = () => {
+                        a.removeEventListener("durationchange", revenir);
+                        a.currentTime = 0;
+                      };
+                      a.addEventListener("durationchange", revenir);
+                      a.currentTime = 1e9;
+                    }}
+                  />
+                )}
                 <p className="mt-1.5 text-xs text-muted-foreground">
                   Si le lecteur reste muet, ton navigateur ne sait pas lire ce format : tu peux quand même l'envoyer, il sera converti à la réception.
                 </p>
