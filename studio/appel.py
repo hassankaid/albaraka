@@ -4,6 +4,7 @@ machine modèle que le Studio).
 Lancé par /api/appels/demarrer avec, en variables d'environnement :
   APPEL_ID, JETON             l'appel et son jeton à usage unique (fonctions appel_job_*)
   MODE                        complet | analyse (voix inversées : on ne refait que l'analyse)
+                              | transcription (appel envoyé par un élève : le texte seulement)
   LIENS                       {"source": url signée, "audio": url de dépôt signée, "audio_path": chemin}
   SUPABASE_URL, SUPABASE_ANON pour l'avancement
   OPENROUTER_API_KEY          Whisper, Gemini, Claude
@@ -682,7 +683,9 @@ def eteindre():
 
 def main():
     os.makedirs(DOSSIER, exist_ok=True)
-    ctx = rpc("appel_job_contexte", p_id=APPEL, p_jeton=JETON)
+    # « transcription » : l'élève vient d'envoyer son appel. On prépare le texte pour le coach et on
+    # s'arrête là : l'analyse n'est lancée que par le coach (pas besoin de grille à ce stade).
+    ctx = {} if MODE == "transcription" else rpc("appel_job_contexte", p_id=APPEL, p_jeton=JETON)
     if MODE == "analyse" and ctx.get("transcription"):
         tours, duree = ctx["transcription"]["tours"], float(ctx.get("duree_s") or 0)
     else:
@@ -701,6 +704,9 @@ def main():
         tours = recaler(separer_voix(mp3, segments, duree), mots)
         rpc("appel_job_transcription", p_id=APPEL, p_jeton=JETON, p_transcription={"tours": tours, "mots": len(mots)},
             p_duree=round(duree, 1), p_audio_path=LIENS.get("audio_path"))
+    if MODE == "transcription":
+        rpc("appel_job_transcrit", p_id=APPEL, p_jeton=JETON)
+        return
     etape("analyse")
     tours = avec_voix(tours, ctx.get("voix_inversees"))
     mesures = mesurer(tours, duree)

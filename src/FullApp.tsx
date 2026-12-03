@@ -93,6 +93,9 @@ const ScriptEditor = lazyPage(() => import("./pages/admin/scripts/ScriptEditor")
 const AdminAgentKnowledge = lazyPage(() => import("./pages/admin/agent-knowledge/AdminAgentKnowledge"));
 const AdminConsommationIA = lazyPage(() => import("./pages/admin/ia/AdminConsommationIA"));
 const RolePlay = lazyPage(() => import("./pages/training/RolePlay"));
+const MesAppels = lazyPage(() => import("./pages/training/appels/MesAppels"));
+const NouvelAppel = lazyPage(() => import("./pages/training/appels/NouvelAppel"));
+const MonAppel = lazyPage(() => import("./pages/training/appels/MonAppel"));
 const RolePlayAdmin = lazyPage(() => import("./pages/admin/role-play/RolePlayAdmin"));
 const QuizList = lazyPage(() => import("./pages/training/QuizList"));
 const QuizPage = lazyPage(() => import("./pages/training/QuizPage"));
@@ -360,6 +363,9 @@ const FullApp = () => (
                   <Route path="/training/parcours-liberty/trouver-mon-offre" element={<PassGuard><DestinationsNicheContext.Provider value={DESTINATIONS_NOUVEAU_PARCOURS}><M1NichePage /></DestinationsNicheContext.Provider></PassGuard>} />
                   <Route path="/working/plan-90" element={<PassGuard allowCollab><Plan90Page /></PassGuard>} />
                   <Route path="/training/role-play" element={<PassGuard allowCollab><RolePlay /></PassGuard>} />
+                  <Route path="/training/role-play/appels" element={<PassGuard allowCollab><MesAppels /></PassGuard>} />
+                  <Route path="/training/role-play/nouvel-appel" element={<PassGuard allowCollab><NouvelAppel /></PassGuard>} />
+                  <Route path="/training/role-play/appels/:id" element={<PassGuard allowCollab><MonAppel /></PassGuard>} />
                   <Route path="/training/quiz" element={<PassGuard allowCollab><QuizList /></PassGuard>} />
                   <Route path="/training/quiz/:id" element={<PassGuard allowCollab><QuizPage /></PassGuard>} />
                   <Route path="/training/:slug" element={<FormationDetail />} />

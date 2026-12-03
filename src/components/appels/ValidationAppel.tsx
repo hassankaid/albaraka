@@ -140,6 +140,7 @@ export function ValidationAppel({
   prenomEleve,
   onEcouter,
   onValide,
+  onGenerer,
 }: {
   appelId: string;
   ia: Analyse;
@@ -148,6 +149,9 @@ export function ValidationAppel({
   prenomEleve: string;
   onEcouter: (t: number) => void;
   onValide: () => void;
+  /** Quand il est fourni, le bouton final devient « Générer le message » : le coach relit le
+   *  message puis l'envoie à l'élève (au lieu de valider et de copier le texte ailleurs). */
+  onGenerer?: (analyse: Analyse, corrections: number, exemple: boolean) => void;
 }) {
   const [a, setA] = useState<Analyse>(() => recalculer(initial ?? ia));
   const [exemple, setExemple] = useState(exempleInitial);
@@ -466,10 +470,16 @@ export function ValidationAppel({
             <Button variant="outline" onClick={() => setApercu(true)}>
               Voir le texte pour l'élève
             </Button>
-            <Button onClick={valider} disabled={validation || sauve === "en_cours"} className="gap-2" data-testid="valider-appel">
-              {validation && <Loader2 className="h-4 w-4 animate-spin" />}
-              {corrections ? `Valider avec mes corrections (${corrections})` : "Valider"}
-            </Button>
+            {onGenerer ? (
+              <Button onClick={() => onGenerer(a, corrections, exemple)} disabled={sauve === "en_cours"} className="gap-2" data-testid="generer-message">
+                Générer le message
+              </Button>
+            ) : (
+              <Button onClick={valider} disabled={validation || sauve === "en_cours"} className="gap-2" data-testid="valider-appel">
+                {validation && <Loader2 className="h-4 w-4 animate-spin" />}
+                {corrections ? `Valider avec mes corrections (${corrections})` : "Valider"}
+              </Button>
+            )}
           </div>
         </div>
       </div>

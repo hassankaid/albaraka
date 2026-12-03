@@ -134,7 +134,7 @@ export default function ApporteurLayout() {
   const { data: accesStudio } = useStudioAcces();
 
   const currentSpace = detectSpace(location.pathname);
-  const pageTitle = pageTitles[location.pathname] || "Mon espace";
+  const pageTitle = pageTitles[location.pathname] || (location.pathname.startsWith("/training/role-play/") ? "Mes appels" : "Mon espace");
   const initials = profile?.full_name
     ? profile.full_name.split(" ").map((n: string) => n[0]).join("").toUpperCase().slice(0, 2)
     : "U";

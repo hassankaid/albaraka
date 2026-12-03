@@ -1,0 +1,233 @@
+// Appels envoyés par les élèves (cahier de Sidali du 07/11/2026) : ce que l'élève voit de ses
+// appels, et la file d'attente du coach (délai de retour, ordre de traitement).
+// Aucune règle n'est en dur ici : les délais, le quota et les durées viennent d'appels_reglages.
+import { TYPES_APPEL, type StatutAppel } from "@/lib/appels/retour";
+
+export type NatureAppel = "roleplay" | "vrai";
+export type RoleAppel = "setter" | "closer";
+export type EtatEleve = "brouillon" | "chez_le_coach" | "retour_recu" | "a_refaire";
+export type ResultatAppel = "rdv_pris" | "vente" | "pas_qualifie" | "a_rappeler";
+
+export interface ReglagesAppels {
+  quota_semaine: number | null;
+  duree_min_setting_s: number;
+  duree_min_closing_s: number;
+  objectif_roleplays: number;
+  delai_relance_h: number;
+  delai_alerte_h: number;
+  conservation_jours: number;
+  types_ouverts: string[];
+  formations_acces: string[];
+}
+
+export const REGLAGES_PAR_DEFAUT: ReglagesAppels = {
+  quota_semaine: 2,
+  duree_min_setting_s: 480,
+  duree_min_closing_s: 1800,
+  objectif_roleplays: 10,
+  delai_relance_h: 24,
+  delai_alerte_h: 48,
+  conservation_jours: 180,
+  types_ouverts: ["setting_ads"],
+  formations_acces: ["parcours-setter-closer"],
+};
+
+/** Un appel tel que l'élève le voit (mes_appels / mon_appel) : jamais l'analyse de l'IA ni la note. */
+export interface AppelEleve {
+  id: string;
+  cree_le: string;
+  soumis_le: string | null;
+  nature: NatureAppel | null;
+  type_appel: string;
+  capture: "fichier" | "micro" | "visio";
+  origine: "coach" | "eleve";
+  duree_s: number | null;
+  etat: EtatEleve;
+  envoye_le: string | null;
+  lu_le: string | null;
+  motif_refus: string | null;
+  resultat: ResultatAppel | null;
+  hors_crm: boolean;
+  essai: boolean;
+  duree_min_s: number;
+  compte: boolean;
+  trop_court: boolean;
+  lead: string | null;
+  coach: string | null;
+}
+
+export interface AppelEleveDetail extends AppelEleve {
+  fichier_path: string | null;
+  fichier_nom: string | null;
+  audio_path: string | null;
+  audio_supprime_le: string | null;
+  audio_expire_le: string | null;
+  auto_bien: string | null;
+  auto_bloque: string | null;
+  voix_inversees: boolean;
+  transcription: { tours: import("@/lib/appels/retour").Tour[] } | null;
+  message: string | null;
+}
+
+export interface MesAppels {
+  acces: boolean;
+  envois_semaine: number;
+  reglages: ReglagesAppels;
+  appels: AppelEleve[];
+}
+
+export const NATURES: { cle: NatureAppel; nom: string; aide: string; emoji: string }[] = [
+  { cle: "roleplay", nom: "Un roleplay", aide: "avec un autre membre", emoji: "🎭" },
+  { cle: "vrai", nom: "Un vrai appel", aide: "avec un prospect", emoji: "📞" },
+];
+
+export const ROLES: { cle: RoleAppel; nom: string }[] = [
+  { cle: "setter", nom: "Setter" },
+  { cle: "closer", nom: "Closer" },
+];
+
+export const RESULTATS: { cle: ResultatAppel; nom: string }[] = [
+  { cle: "rdv_pris", nom: "RDV pris" },
+  { cle: "vente", nom: "Vente" },
+  { cle: "pas_qualifie", nom: "Pas qualifié" },
+  { cle: "a_rappeler", nom: "À rappeler" },
+];
+
+export const nomNature = (n: NatureAppel | null | undefined) => (n === "vrai" ? "Vrai appel" : n === "roleplay" ? "Roleplay" : "Appel");
+export const nomResultat = (r: string | null | undefined) => RESULTATS.find((x) => x.cle === r)?.nom ?? "";
+export const roleDuType = (type: string): RoleAppel => (type.startsWith("closing") ? "closer" : "setter");
+export const typesDuRole = (role: RoleAppel) => TYPES_APPEL.filter((t) => t.role === role);
+
+export const LIBELLE_ETAT: Record<EtatEleve, string> = {
+  brouillon: "Pas encore envoyé",
+  chez_le_coach: "Chez ton coach",
+  retour_recu: "Retour reçu",
+  a_refaire: "À refaire",
+};
+
+// Formats acceptés (section 6 du cahier). Le fichier est converti à la réception.
+export const TYPES_MIME_APPEL: Record<string, string> = {
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  opus: "audio/ogg",
+  aac: "audio/aac",
+  flac: "audio/flac",
+  webm: "audio/webm",
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+  avi: "video/x-msvideo",
+  mkv: "video/x-matroska",
+};
+export const FORMATS_ACCEPTES = "MP3, M4A, WAV, OGG, OPUS (note vocale WhatsApp), AAC, FLAC, WEBM, MP4, MOV, AVI ou MKV";
+
+/** « 2 h 10 », « 35 min », « 3 j » */
+export function dureeHumaine(ms: number): string {
+  const min = Math.max(0, Math.round(ms / 60000));
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 48) return min % 60 && h < 10 ? `${h} h ${String(min % 60).padStart(2, "0")}` : `${h} h`;
+  return `${Math.floor(h / 24)} j`;
+}
+
+export interface Echeance {
+  /** millisecondes avant la fin du délai (négatif : en retard) */
+  restantMs: number;
+  niveau: "ok" | "bientot" | "retard" | "alerte";
+  texte: string;
+}
+
+/** Où en est le délai de retour d'un appel soumis (24 h par défaut, alerte à 48 h). */
+export function echeance(soumisLe: string | null, r: Pick<ReglagesAppels, "delai_relance_h" | "delai_alerte_h">, maintenant = Date.now()): Echeance | null {
+  if (!soumisLe) return null;
+  const ecoule = maintenant - new Date(soumisLe).getTime();
+  const restantMs = r.delai_relance_h * 3600000 - ecoule;
+  if (restantMs >= 0) {
+    return { restantMs, niveau: restantMs < 4 * 3600000 ? "bientot" : "ok", texte: `reste ${dureeHumaine(restantMs)}` };
+  }
+  const alerte = ecoule >= r.delai_alerte_h * 3600000;
+  return { restantMs, niveau: alerte ? "alerte" : "retard", texte: `en retard de ${dureeHumaine(-restantMs)}` };
+}
+
+export interface LigneFile {
+  statut: StatutAppel;
+  origine: "coach" | "eleve";
+  nature: NatureAppel | null;
+  soumis_le: string | null;
+  cree_le: string;
+  envoye_le: string | null;
+}
+
+export interface StatutFile {
+  texte: string;
+  ton: "neutre" | "bleu" | "ambre" | "vert" | "rouge";
+}
+
+/** Le statut d'un appel dans la file du coach, avec les mots du cahier : soumis → transcrit → analysé → retour envoyé. */
+export function statutFile(a: Pick<LigneFile, "statut" | "origine" | "envoye_le"> & { etape?: string | null; transcrit?: boolean }): StatutFile {
+  switch (a.statut) {
+    case "brouillon":
+      return { texte: "Brouillon", ton: "neutre" };
+    case "depose":
+      return { texte: a.origine === "eleve" ? "Soumis" : "Dépôt en cours", ton: "neutre" };
+    case "en_cours":
+      return a.etape === "analyse" ? { texte: "Analyse en cours", ton: "bleu" } : { texte: a.origine === "eleve" ? "Transcription en cours" : "Analyse en cours", ton: "bleu" };
+    case "transcrit":
+      return { texte: "Transcrit", ton: "bleu" };
+    case "a_valider":
+      return { texte: "Analysé", ton: "ambre" };
+    case "valide":
+      return a.envoye_le ? { texte: "Retour envoyé", ton: "vert" } : { texte: "Validé", ton: "vert" };
+    case "refuse":
+      return { texte: "Renvoyé à l'élève", ton: "neutre" };
+    default:
+      return { texte: "Erreur", ton: "rouge" };
+  }
+}
+
+/** Un appel d'élève qui attend encore son retour. */
+export const attendUnRetour = (a: LigneFile) =>
+  a.origine === "eleve" && !a.envoye_le && ["depose", "en_cours", "transcrit", "a_valider", "erreur"].includes(a.statut);
+
+/**
+ * L'ordre de la file du coach : les vrais appels passent devant les roleplays, puis le plus
+ * urgent d'abord (le moins de temps restant avant la fin du délai).
+ */
+export function trierFile<T extends LigneFile>(appels: T[]): T[] {
+  const rang = (a: T) => (a.nature === "vrai" ? 0 : 1);
+  const depuis = (a: T) => new Date(a.soumis_le ?? a.cree_le).getTime();
+  return [...appels].sort((x, y) => rang(x) - rang(y) || depuis(x) - depuis(y));
+}
+
+/** Combien d'appels l'élève peut encore envoyer cette semaine (null : pas de limite). */
+export function envoisRestants(m: Pick<MesAppels, "envois_semaine" | "reglages">): number | null {
+  const q = m.reglages.quota_semaine;
+  return q == null ? null : Math.max(0, q - m.envois_semaine);
+}
+
+/** Le compteur de roleplays de l'élève (ceux qui atteignent la durée minimum). */
+export function compteurRoleplays(appels: AppelEleve[]): { faits: number; vrais: number } {
+  return {
+    faits: appels.filter((a) => a.compte).length,
+    vrais: appels.filter((a) => a.nature === "vrai" && a.etat !== "brouillon" && a.etat !== "a_refaire").length,
+  };
+}
+
+const MODE_ESSAI = "appels-essai";
+/** Mode essai (administrateur seulement) : les appels créés ne sont vus que par lui et ne préviennent personne. */
+export function modeEssai(): boolean {
+  try {
+    return localStorage.getItem(MODE_ESSAI) === "1";
+  } catch {
+    return false;
+  }
+}
+export function reglerModeEssai(actif: boolean) {
+  try {
+    if (actif) localStorage.setItem(MODE_ESSAI, "1");
+    else localStorage.removeItem(MODE_ESSAI);
+  } catch {
+    /* stockage indisponible */
+  }
+}

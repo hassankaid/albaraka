@@ -135,13 +135,18 @@ export interface Tour {
   doute?: boolean;
 }
 
-export type StatutAppel = "depose" | "en_cours" | "a_valider" | "valide" | "erreur";
+// « brouillon », « transcrit » et « refuse » n'existent que pour les appels envoyés par les élèves
+// (cahier du 07/11/2026) : soumis → transcrit → analysé (a_valider) → retour envoyé (valide).
+export type StatutAppel = "brouillon" | "depose" | "en_cours" | "transcrit" | "a_valider" | "valide" | "refuse" | "erreur";
 
 export const LIBELLE_STATUT: Record<StatutAppel, string> = {
+  brouillon: "Brouillon",
   depose: "Dépôt en cours",
   en_cours: "Analyse en cours",
+  transcrit: "Transcrit",
   a_valider: "Prêt à valider",
   valide: "Validé",
+  refuse: "À refaire",
   erreur: "Erreur",
 };
 
@@ -159,11 +164,14 @@ export function rangEtape(etape: string | null | undefined): number {
   return i < 0 ? 0 : i;
 }
 
+// « ouvert » : le coach peut déposer lui-même ce type (une grille d'analyse existe).
+// Les types que les élèves peuvent envoyer se règlent en base (appels_reglages.types_ouverts).
 export const TYPES_APPEL = [
-  { cle: "setting_ads", nom: "Setting ADS", description: "Appel découverte après formulaire pub", ouvert: true },
-  { cle: "setting_organique", nom: "Setting Organique", description: "Bientôt", ouvert: false },
-  { cle: "closing_carte", nom: "Closing À la carte", description: "Bientôt", ouvert: false },
-  { cle: "closing_pass", nom: "Closing Pass / Liberty", description: "Bientôt", ouvert: false },
+  { cle: "setting_ads", nom: "Setting ADS", description: "Appel découverte après formulaire pub", role: "setter", ouvert: true },
+  { cle: "setting_organique", nom: "Setting Organique", description: "Bientôt", role: "setter", ouvert: false },
+  { cle: "closing_carte", nom: "Closing À la carte", description: "Bientôt", role: "closer", ouvert: false },
+  { cle: "closing_pass", nom: "Closing Pass", description: "Bientôt", role: "closer", ouvert: false },
+  { cle: "closing_liberty", nom: "Closing Liberty", description: "Bientôt", role: "closer", ouvert: false },
 ] as const;
 
 export const nomType = (cle: string) => TYPES_APPEL.find((t) => t.cle === cle)?.nom ?? cle;

@@ -4,9 +4,11 @@ import { Check, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ETAPES_MACHINE, rangEtape } from "@/lib/appels/retour";
 
-export function SuiviAnalyse({ etape, envoi }: { etape: string | null; envoi?: number | null }) {
+/** `transcriptionSeule` : appel envoyé par un élève, on s'arrête au texte (l'analyse attend le coach). */
+export function SuiviAnalyse({ etape, envoi, transcriptionSeule }: { etape: string | null; envoi?: number | null; transcriptionSeule?: boolean }) {
   const rang = envoi != null ? -1 : rangEtape(etape);
-  const lignes = [{ cle: "envoi", nom: envoi != null ? `Envoi du fichier · ${envoi} %` : "Fichier envoyé" }, ...ETAPES_MACHINE.slice(1)];
+  const etapes = ETAPES_MACHINE.slice(1).filter((e) => !transcriptionSeule || e.cle !== "analyse");
+  const lignes = [{ cle: "envoi", nom: envoi != null ? `Envoi du fichier · ${envoi} %` : "Fichier envoyé" }, ...etapes];
   return (
     <ol className="space-y-1.5" data-testid="suivi-analyse">
       {lignes.map((l, i) => {
@@ -30,7 +32,7 @@ export function SuiviAnalyse({ etape, envoi }: { etape: string | null; envoi?: n
       })}
       <li className="flex items-center gap-2.5 text-sm text-muted-foreground">
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold">{lignes.length + 1}</span>
-        Prêt à valider
+        {transcriptionSeule ? "Transcription prête" : "Prêt à valider"}
       </li>
     </ol>
   );

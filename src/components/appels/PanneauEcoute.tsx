@@ -107,7 +107,7 @@ export function PanneauEcoute({
         </span>
         {src && <audio ref={lecteur.audio} src={src} preload="metadata" />}
       </div>
-      {audioEfface && <p className="text-xs text-muted-foreground">L'audio a été effacé 30 jours après le dépôt ; la transcription reste.</p>}
+      {audioEfface && <p className="text-xs text-muted-foreground">L'enregistrement a été effacé à la fin de sa durée de conservation ; la transcription reste.</p>}
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Chercher dans la transcription" className="h-9 pl-9" />

@@ -1,7 +1,9 @@
 // Analyse d'appels : lance une machine d'analyse (Vercel Sandbox, Paris) pour un appel déposé
 // par un coach. Même machine modèle que le Studio (FFmpeg, Python) : studio/appel.py.
 //
-// POST /api/appels/demarrer   Authorization: Bearer <jeton Supabase du coach>
+// POST /api/appels/demarrer   Authorization: Bearer <jeton Supabase du coach, ou de l'élève pour « transcrire »>
+//   { appel_id, action: "transcrire" }      appel envoyé par un élève : transcription seule, l'analyse
+//                                           attend que le coach la lance (cahier du 07/11/2026)
 //   { appel_id, action: "lancer" }          après le dépôt du fichier (ou pour relancer)
 //   { appel_id, action: "inverser_voix" }   l'IA a confondu l'élève et le prospect : on refait l'analyse
 //   { appel_id, action: "reanalyser" }      refaire l'analyse seule (nouveau référentiel), sans retranscrire
@@ -49,7 +51,7 @@ export async function POST(request: Request): Promise<Response> {
     return repondre(400, { error: "Requête illisible" });
   }
   const { appel_id: id, action } = corps;
-  if (!id || !["lancer", "inverser_voix", "reanalyser"].includes(action ?? "")) return repondre(400, { error: "Paramètres manquants" });
+  if (!id || !["transcrire", "lancer", "inverser_voix", "reanalyser"].includes(action ?? "")) return repondre(400, { error: "Paramètres manquants" });
 
   const sb = createClient(url, anon, {
     global: { headers: { Authorization: `Bearer ${jwt}` } },
@@ -57,18 +59,32 @@ export async function POST(request: Request): Promise<Response> {
   });
   const { data: user, error: eUser } = await sb.auth.getUser(jwt);
   if (eUser || !user.user) return repondre(401, { error: "Session expirée" });
-  const { data: acces } = await sb.rpc("appels_acces", { p_uid: user.user.id });
-  if (!acces) return repondre(403, { error: "L'analyse d'appels est réservée aux coachs." });
+  let mode: "transcription" | "complet" | "analyse";
+  let jeton: string;
+  let fichierPath: string | null;
+  if (action === "transcrire") {
+    // L'élève (pour son propre appel) ou un coach : la base vérifie qui demande.
+    const { data, error } = await sb.rpc("appel_transcrire", { p_id: id });
+    if (error || !data?.jeton) return repondre(409, { error: error?.message ?? "Impossible de lancer la transcription" });
+    mode = "transcription";
+    jeton = data.jeton;
+    fichierPath = data.fichier_path;
+  } else {
+    const { data: acces } = await sb.rpc("appels_acces", { p_uid: user.user.id });
+    if (!acces) return repondre(403, { error: "L'analyse d'appels est réservée aux coachs." });
 
-  const { data: a, error: eA } = await sb.from("appels_analyses").select("id, fichier_path").eq("id", id).maybeSingle();
-  if (eA || !a) return repondre(404, { error: "Appel introuvable" });
+    const { data: a, error: eA } = await sb.from("appels_analyses").select("id, fichier_path").eq("id", id).maybeSingle();
+    if (eA || !a) return repondre(404, { error: "Appel introuvable" });
+    fichierPath = a.fichier_path;
 
-  const mode = action === "lancer" ? "complet" : "analyse";
-  const { data: jeton, error: eJ } =
-    action === "inverser_voix"
-      ? await sb.rpc("appel_inverser_voix", { p_id: id })
-      : await sb.rpc("appel_lancer", { p_id: id, p_mode: mode });
-  if (eJ || !jeton) return repondre(409, { error: eJ?.message ?? "Impossible de lancer l'analyse" });
+    mode = action === "lancer" ? "complet" : "analyse";
+    const { data, error: eJ } =
+      action === "inverser_voix"
+        ? await sb.rpc("appel_inverser_voix", { p_id: id })
+        : await sb.rpc("appel_lancer", { p_id: id, p_mode: mode });
+    if (eJ || !data) return repondre(409, { error: eJ?.message ?? "Impossible de lancer l'analyse" });
+    jeton = data as string;
+  }
 
   const echouer = async (message: string) => {
     await sb.rpc("appel_job_erreur", { p_id: id, p_jeton: jeton, p_message: message });
@@ -78,8 +94,8 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const stockage = sb.storage.from(BUCKET);
     const liens: Record<string, string> = {};
-    if (mode === "complet") {
-      const { data: lecture, error: eL } = await stockage.createSignedUrl(a.fichier_path!, 3 * 3600);
+    if (mode !== "analyse") {
+      const { data: lecture, error: eL } = await stockage.createSignedUrl(fichierPath!, 3 * 3600);
       if (eL) throw new Error(`Lien de lecture impossible : ${eL.message}`);
       const audioPath = `${id}/audio.mp3`;
       const { data: depot, error: eD } = await stockage.createSignedUploadUrl(audioPath, { upsert: true });
@@ -104,7 +120,7 @@ export async function POST(request: Request): Promise<Response> {
       detached: true,
       env: {
         APPEL_ID: id,
-        JETON: jeton as string,
+        JETON: jeton,
         MODE: mode,
         LIENS: JSON.stringify(liens),
         SUPABASE_URL: url,

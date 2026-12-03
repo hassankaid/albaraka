@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Copy, Check, Loader2, Target } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { EntreeMesAppels } from "@/components/appels/EntreeMesAppels";
 import { useProspectProfiles, useProspectProfileWithScripts, type TypeAppel, type ProspectNiveau } from "@/hooks/useRolePlay";
 
 const NIVEAU_CONFIG: Record<ProspectNiveau, { label: string; color: string }> = {
@@ -46,6 +47,8 @@ export default function RolePlay() {
             Scripts pour jouer le prospect dans chaque situation. Imprime le script et un partenaire joue le prospect pendant que tu t'entraînes comme setter/closer.
           </p>
         </div>
+
+        <EntreeMesAppels />
 
         {/* Déplacé depuis l'ancienne page Scripts (13/10/2026) : le Plan 90 jours suit les role-plays. */}
         <Link
