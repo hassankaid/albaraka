@@ -62,6 +62,8 @@ export async function POST(request: Request): Promise<Response> {
   let mode: "transcription" | "complet" | "analyse";
   let jeton: string;
   let fichierPath: string | null;
+  // « visio » : une voix par canal, la machine n'a pas besoin de séparer les voix à l'écoute
+  let capture: string | null = null;
   if (action === "transcrire") {
     // L'élève (pour son propre appel) ou un coach : la base vérifie qui demande.
     const { data, error } = await sb.rpc("appel_transcrire", { p_id: id });
@@ -69,6 +71,7 @@ export async function POST(request: Request): Promise<Response> {
     mode = "transcription";
     jeton = data.jeton;
     fichierPath = data.fichier_path;
+    capture = data.capture ?? null;
   } else {
     const { data: acces } = await sb.rpc("appels_acces", { p_uid: user.user.id });
     if (!acces) return repondre(403, { error: "L'analyse d'appels est réservée aux coachs." });
@@ -100,7 +103,7 @@ export async function POST(request: Request): Promise<Response> {
       const audioPath = `${id}/audio.mp3`;
       const { data: depot, error: eD } = await stockage.createSignedUploadUrl(audioPath, { upsert: true });
       if (eD) throw new Error(`Lien de dépôt impossible : ${eD.message}`);
-      Object.assign(liens, { source: lecture.signedUrl, audio: depot.signedUrl, audio_path: audioPath });
+      Object.assign(liens, { source: lecture.signedUrl, audio: depot.signedUrl, audio_path: audioPath, ...(capture ? { capture } : {}) });
     }
 
     const sbx = await Sandbox.create({

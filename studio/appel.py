@@ -5,7 +5,8 @@ Lancé par /api/appels/demarrer avec, en variables d'environnement :
   APPEL_ID, JETON             l'appel et son jeton à usage unique (fonctions appel_job_*)
   MODE                        complet | analyse (voix inversées : on ne refait que l'analyse)
                               | transcription (appel envoyé par un élève : le texte seulement)
-  LIENS                       {"source": url signée, "audio": url de dépôt signée, "audio_path": chemin}
+  LIENS                       {"source": url signée, "audio": url de dépôt signée, "audio_path": chemin,
+                               "capture": "visio" quand l'appel a été enregistré en visio (une voix par canal)}
   SUPABASE_URL, SUPABASE_ANON pour l'avancement
   OPENROUTER_API_KEY          Whisper, Gemini, Claude
   STOP_URL, STOP_TOKEN        pour éteindre la machine en fin de travail
@@ -279,6 +280,61 @@ def separer_voix(mp3, segments, duree):
     if not tours:
         raise ValueError("Les voix n'ont pas pu être séparées.")
     return tours
+
+
+# ---------------------------------------------------------------- 2 bis. deux voix sur deux canaux (visio)
+def nombre_de_canaux(source):
+    brut = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels", "-of", "csv=p=0", source],
+                          capture_output=True, text=True).stdout.strip()
+    return int(brut) if brut.isdigit() else 1
+
+
+def transcrire_deux_canaux(source):
+    """Roleplay en visio : la voix de l'élève est sur le canal gauche, celle de son partenaire sur le
+    canal droit (useSalleVisio). Chaque canal est transcrit à part : on sait toujours qui parle,
+    sans faire écouter l'appel à un autre modèle. Renvoie (tours, nombre de mots), ou None si l'un
+    des deux canaux est muet (on retombe alors sur la séparation habituelle)."""
+    voix = {}
+    for loc, canal in (("SETTER", "c0"), ("PROSPECT", "c1")):
+        wav = f"{DOSSIER}/canal_{loc.lower()}.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", source, "-vn", "-af", f"pan=mono|c0={canal}", "-ar", "16000", wav], check=True)
+        if part_audible(wav) < 0.02:
+            return None
+        try:
+            voix[loc] = transcrire(wav)
+        except ValueError:  # moins de 20 mots sur ce canal : un prospect très bref reste possible
+            if loc == "SETTER":
+                return None
+            voix[loc] = ([], [])
+    # On repart des MOTS (horodatés au mot près) : les horaires des phrases sont trop larges quand un
+    # canal est silencieux la moitié du temps (essai du 03/12/2026 : des tours se retrouvaient inversés).
+    mots = sorted(({"loc": loc, **m} for loc, (ms, _) in voix.items() for m in ms), key=lambda m: m["s"])
+    tours = []
+    for m in mots:
+        # même personne, et moins de 2 s de blanc : le tour de parole continue
+        if tours and tours[-1]["loc"] == m["loc"] and m["s"] - tours[-1]["t1"] < 2.0:
+            tours[-1]["texte"] += " " + m["w"]
+            tours[-1]["t1"] = m["e"]
+        else:
+            tours.append({"loc": m["loc"], "texte": m["w"], "t0": m["s"], "t1": m["e"]})
+    # un mot isolé de l'autre au milieu d'une phrase (« oui », « d'accord ») ne coupe pas le tour en deux
+    fusion = []
+    for x in tours:
+        if (len(fusion) >= 2 and fusion[-2]["loc"] == x["loc"] and len(fusion[-1]["texte"].split()) <= 2
+                and x["t0"] - fusion[-2]["t1"] < 2.5 and fusion[-1]["t1"] - fusion[-1]["t0"] < 1.2):
+            court = fusion.pop()
+            fusion[-1]["texte"] += " " + x["texte"]
+            fusion[-1]["t1"] = x["t1"]
+            fusion.append(court)
+        else:
+            fusion.append(x)
+    tours = fusion
+    for x in tours:
+        # les mots arrivent découpés (« c », « 'est », « dis », « -moi ») : on recolle apostrophes et traits d'union
+        x["texte"] = re.sub(r"\s+([,.!?;:])", r"\1", re.sub(r"\s+(['’-])\s*", r"\1", x["texte"])).strip()
+    for n, x in enumerate(tours, 1):
+        x["n"] = n
+    return (tours, sum(len(mots) for mots, _ in voix.values())) if tours else None
 
 
 # ---------------------------------------------------------------- 3. recalage et mesures
@@ -771,10 +827,15 @@ def main():
         with open(mp3, "rb") as f:
             _http(LIENS["audio"], f.read(), methode="PUT", entetes={"Content-Type": "audio/mpeg", "x-upsert": "true"}, delai=600)
         etape("transcription")
-        mots, segments = transcrire(wav)
-        etape("voix")
-        tours = recaler(separer_voix(mp3, segments, duree), mots)
-        rpc("appel_job_transcription", p_id=APPEL, p_jeton=JETON, p_transcription={"tours": tours, "mots": len(mots)},
+        deux = transcrire_deux_canaux(source) if LIENS.get("capture") == "visio" and nombre_de_canaux(source) == 2 else None
+        if deux:
+            tours, nb_mots = deux
+            etape("voix")
+        else:
+            mots, segments = transcrire(wav)
+            etape("voix")
+            tours, nb_mots = recaler(separer_voix(mp3, segments, duree), mots), len(mots)
+        rpc("appel_job_transcription", p_id=APPEL, p_jeton=JETON, p_transcription={"tours": tours, "mots": nb_mots},
             p_duree=round(duree, 1), p_audio_path=LIENS.get("audio_path"))
     if MODE == "transcription":
         rpc("appel_job_transcrit", p_id=APPEL, p_jeton=JETON)

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, Check, CheckCircle2, FileAudio, Loader2, Mic, Search, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, FileAudio, Loader2, Mic, Search, Trash2, Upload, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -35,6 +35,10 @@ import {
   type LeadEleve,
 } from "@/hooks/useMesAppels";
 import { EnregistreurAppel } from "@/components/appels/EnregistreurAppel";
+import { SalleVisio } from "@/components/appels/SalleVisio";
+import { nouveauCodeSalle } from "@/hooks/useSalleVisio";
+import { useAuth } from "@/hooks/useAuth";
+import { prenom } from "@/lib/appels/retour";
 import { nomType } from "@/lib/appels/retour";
 import {
   envoisRestants,
@@ -53,7 +57,7 @@ import {
 } from "@/lib/appels/eleve";
 
 type Etape = "appel" | "enregistrement" | "auto_analyse" | "envoye";
-type Mode = "micro" | "fichier";
+type Mode = "visio" | "micro" | "fichier";
 type Depot = { etat: "attente" } | { etat: "en_cours"; pourcent: number } | { etat: "fait"; id: string } | { etat: "erreur"; message: string };
 
 const taille = (o: number) => (o > 1024 * 1024 ? `${(o / 1024 / 1024).toFixed(1).replace(".", ",")} Mo` : `${Math.round(o / 1024)} Ko`);
@@ -96,6 +100,9 @@ export default function NouvelAppel() {
   const brouillonId = params.get("brouillon") ?? undefined;
   const { data: mes } = useMesAppels();
   const { data: brouillon } = useMonAppel(brouillonId);
+  const { profile } = useAuth();
+  // le code de la salle de visio (le lien que l'élève envoie à son partenaire)
+  const [codeSalle] = useState(nouveauCodeSalle);
 
   const [etape, setEtape] = useState<Etape>("appel");
   const [nature, setNature] = useState<NatureAppel | null>(null);
@@ -185,7 +192,7 @@ export default function NouvelAppel() {
     }
   }
 
-  const nouvelAppel = (capture: "fichier" | "micro") => ({ nature: nature!, typeAppel: typeAppel!, leadId: lead?.id ?? null, horsCrm, capture });
+  const nouvelAppel = (capture: "fichier" | "micro" | "visio") => ({ nature: nature!, typeAppel: typeAppel!, leadId: lead?.id ?? null, horsCrm, capture });
 
   // « Valider l'enregistrement » : le fichier part sur la plateforme (en brouillon) pendant que
   // l'élève remplit son auto-analyse.
@@ -424,12 +431,20 @@ export default function NouvelAppel() {
 
           {!fichier && recupere === "non" && !mode && (
             <div className="grid gap-2 sm:grid-cols-2" data-testid="choix-mode">
+              {nature === "roleplay" && (
+                <Choix actif={false} onClick={() => setMode("visio")} testid="mode-visio">
+                  <p className="flex items-center gap-2 font-semibold">
+                    <Video className="h-4 w-4 text-primary" /> Faire le roleplay en visio
+                  </p>
+                  <p className="text-xs text-muted-foreground">Avec un autre membre, ici sur la plateforme : vos deux voix sont enregistrées.</p>
+                </Choix>
+              )}
               <Choix actif={false} onClick={() => setMode("micro")} testid="mode-micro">
                 <p className="flex items-center gap-2 font-semibold">
                   <Mic className="h-4 w-4 text-primary" /> Enregistrer maintenant
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {nature === "vrai" ? "Ton téléphone en haut-parleur, cet appareil enregistre les deux voix." : "Avec le micro de cet appareil, pendant ton roleplay."}
+                  {nature === "vrai" ? "Ton téléphone en haut-parleur, cet appareil enregistre les deux voix." : "Vous êtes dans la même pièce : le micro de cet appareil vous enregistre."}
                 </p>
               </Choix>
               <Choix actif={false} onClick={() => setMode("fichier")} testid="mode-fichier">
@@ -458,6 +473,23 @@ export default function NouvelAppel() {
                 </Button>
               )}
             </>
+          )}
+
+          {!fichier && recupere === "non" && mode === "visio" && (
+            <SalleVisio
+              code={codeSalle}
+              role="hote"
+              nom={prenom(profile?.full_name) || "Toi"}
+              enregistrement={{
+                onDemarrer: async (format) => {
+                  brouillonCree.current = await creerBrouillon(nouvelAppel("visio"), format.ext, null);
+                  qc.invalidateQueries({ queryKey: ["mes-appels"] });
+                },
+                onMorceau: (morceau, n) => (brouillonCree.current ? sauverMorceau(brouillonCree.current.id, n, morceau) : Promise.resolve()),
+                onTermine: setFichier,
+              }}
+              onQuitte={() => setMode(null)}
+            />
           )}
 
           {fichier || recupere !== "non" || mode !== "fichier" ? null : (

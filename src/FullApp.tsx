@@ -97,6 +97,7 @@ const MesAppels = lazyPage(() => import("./pages/training/appels/MesAppels"));
 const NouvelAppel = lazyPage(() => import("./pages/training/appels/NouvelAppel"));
 const MonAppel = lazyPage(() => import("./pages/training/appels/MonAppel"));
 const BibliothequeAppels = lazyPage(() => import("./pages/training/appels/Bibliotheque"));
+const SalleRoleplay = lazyPage(() => import("./pages/training/appels/SalleRoleplay"));
 const FicheEleveAppels = lazyPage(() => import("./pages/coaching/FicheEleveAppels"));
 const ReglagesAppels = lazyPage(() => import("./pages/coaching/ReglagesAppels"));
 const RolePlayAdmin = lazyPage(() => import("./pages/admin/role-play/RolePlayAdmin"));
@@ -369,6 +370,7 @@ const FullApp = () => (
                   <Route path="/training/role-play/appels" element={<PassGuard allowCollab><MesAppels /></PassGuard>} />
                   <Route path="/training/role-play/nouvel-appel" element={<PassGuard allowCollab><NouvelAppel /></PassGuard>} />
                   <Route path="/training/role-play/appels/:id" element={<PassGuard allowCollab><MonAppel /></PassGuard>} />
+                  <Route path="/training/role-play/salle/:code" element={<PassGuard allowCollab><SalleRoleplay /></PassGuard>} />
                   <Route path="/training/role-play/bibliotheque" element={<PassGuard allowCollab><BibliothequeAppels /></PassGuard>} />
                   <Route path="/training/role-play/bibliotheque/:id" element={<PassGuard allowCollab><BibliothequeAppels /></PassGuard>} />
                   <Route path="/training/quiz" element={<PassGuard allowCollab><QuizList /></PassGuard>} />

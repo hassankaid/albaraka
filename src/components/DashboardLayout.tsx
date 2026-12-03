@@ -198,8 +198,10 @@ export default function DashboardLayout() {
       ? "Studio"
       : location.pathname.startsWith("/coaching/analyse-appels/")
         ? "Analyse d'appels"
-        : location.pathname.startsWith("/training/role-play/")
-          ? "Mes appels"
+        : location.pathname.startsWith("/training/role-play/salle/")
+          ? "Roleplay en visio"
+          : location.pathname.startsWith("/training/role-play/")
+            ? "Mes appels"
         : "Dashboard");
   const pageTitle = isCeo && location.pathname === "/working/activity" ? "Suivi Activité" : rawTitle;
 
