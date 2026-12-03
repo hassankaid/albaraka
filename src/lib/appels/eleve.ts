@@ -18,6 +18,8 @@ export interface ReglagesAppels {
   conservation_jours: number;
   types_ouverts: string[];
   formations_acces: string[];
+  /** les vrais appels peuvent-ils entrer dans la bibliothèque (ils contiennent la voix d'un prospect) */
+  biblio_vrais_appels: boolean;
 }
 
 export const REGLAGES_PAR_DEFAUT: ReglagesAppels = {
@@ -30,6 +32,7 @@ export const REGLAGES_PAR_DEFAUT: ReglagesAppels = {
   conservation_jours: 180,
   types_ouverts: ["setting_ads"],
   formations_acces: ["parcours-setter-closer"],
+  biblio_vrais_appels: false,
 };
 
 /** Un appel tel que l'élève le voit (mes_appels / mon_appel) : jamais l'analyse de l'IA ni la note. */
@@ -54,6 +57,8 @@ export interface AppelEleve {
   trop_court: boolean;
   lead: string | null;
   coach: string | null;
+  /** bibliothèque des meilleurs appels : proposé par le coach, accepté ou refusé par l'élève */
+  biblio: "propose" | "accepte" | "refuse" | null;
 }
 
 export interface AppelEleveDetail extends AppelEleve {
@@ -234,4 +239,100 @@ export function reglerModeEssai(actif: boolean) {
   } catch {
     /* stockage indisponible */
   }
+}
+
+/** Un appel de la bibliothèque des meilleurs appels, tel que les élèves le voient. */
+export interface AppelBibliotheque {
+  id: string;
+  type_appel: string;
+  nature: NatureAppel | null;
+  duree_s: number | null;
+  date: string;
+  eleve: string | null;
+  coach: string | null;
+}
+
+export interface AppelBibliothequeDetail extends AppelBibliotheque {
+  audio_path: string | null;
+  audio_supprime_le: string | null;
+  voix_inversees: boolean;
+  transcription: { tours: import("@/lib/appels/retour").Tour[] } | null;
+  message: string | null;
+}
+
+/** La fiche d'un élève côté coach : statistiques, défauts qui reviennent, appels. */
+export interface FicheEleve {
+  eleve: { id: string; nom: string | null; email: string | null } | null;
+  objectif_roleplays: number;
+  stats: {
+    total: number;
+    roleplays: number;
+    vrais: number;
+    non_precise: number;
+    setting: number;
+    closing: number;
+    par_type: Record<string, number>;
+    duree_totale_s: number;
+    roleplays_comptes: number;
+    premier_vrai_le: string | null;
+    delai_moyen_h: number | null;
+    en_attente: number;
+  };
+  recurrents: { axe: string; fois: number; dernier: string }[];
+  appels: {
+    id: string;
+    date: string;
+    nature: NatureAppel | null;
+    type_appel: string;
+    duree_s: number | null;
+    statut: StatutAppel;
+    origine: "coach" | "eleve";
+    envoye_le: string | null;
+    note: number | null;
+    priorites: string[] | null;
+    suivi_axes: import("@/lib/appels/retour").SuiviAxe[] | null;
+    biblio: string | null;
+  }[];
+}
+
+/** Une étape d'une grille d'analyse : son poids compte dans la note sur 100. */
+export interface EtapeGrille {
+  code: string;
+  nom: string;
+  poids: number;
+  [cle: string]: unknown;
+}
+
+export interface VersionGrille {
+  id: string;
+  type_appel: string;
+  version: string;
+  actif: boolean;
+  format: string;
+  cree_le: string;
+  caracteres: number;
+  etapes: number;
+  appels: number;
+}
+
+export interface Referentiel {
+  id: string;
+  type_appel: string;
+  version: string;
+  actif: boolean;
+  format: string;
+  contenu: string;
+  grille: EtapeGrille[];
+  penalite_enregistrement: number;
+  duree_min_s: number | null;
+  duree_max_s: number | null;
+}
+
+/** Ce qui empêche d'enregistrer une grille (null : elle est valable). Même règle que la base. */
+export function erreurGrille(grille: EtapeGrille[]): string | null {
+  if (!grille.length) return "La grille doit contenir au moins une étape.";
+  if (grille.some((e) => !e.code?.trim() || !e.nom?.trim() || !(Number(e.poids) > 0))) return "Chaque étape doit avoir un code, un nom et un poids supérieur à zéro.";
+  if (new Set(grille.map((e) => e.code.trim())).size !== grille.length) return "Deux étapes portent le même code.";
+  const total = grille.reduce((s, e) => s + Number(e.poids), 0);
+  return total === 100 ? null : `Les poids des étapes doivent faire 100 (ils font ${total}).`;
 }

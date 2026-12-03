@@ -101,6 +101,20 @@ export interface RetourCoach {
   priorites: string[];
 }
 
+/** Une priorité du dernier retour de l'élève, et ce que l'IA en observe dans cet appel (pour le coach). */
+export interface SuiviAxe extends Citation {
+  axe: string;
+  statut: "corrige" | "en_progres" | "non_corrige" | "non_observable";
+  constat?: string;
+}
+
+export const LIBELLE_SUIVI: Record<SuiviAxe["statut"], string> = {
+  corrige: "Corrigé",
+  en_progres: "En progrès",
+  non_corrige: "Revient encore",
+  non_observable: "Pas observable",
+};
+
 export interface Analyse {
   type_coherent?: boolean;
   remarque_type?: string;
@@ -124,6 +138,8 @@ export interface Analyse {
   retour?: RetourCoach;
   prospect_absent?: boolean;
   clos_sans_budget?: boolean;
+  /** les priorités du dernier retour de l'élève sont-elles corrigées ? (vide s'il n'en avait pas) */
+  suivi_axes?: SuiviAxe[];
 }
 
 export interface Tour {

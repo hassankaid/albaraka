@@ -96,6 +96,9 @@ const RolePlay = lazyPage(() => import("./pages/training/RolePlay"));
 const MesAppels = lazyPage(() => import("./pages/training/appels/MesAppels"));
 const NouvelAppel = lazyPage(() => import("./pages/training/appels/NouvelAppel"));
 const MonAppel = lazyPage(() => import("./pages/training/appels/MonAppel"));
+const BibliothequeAppels = lazyPage(() => import("./pages/training/appels/Bibliotheque"));
+const FicheEleveAppels = lazyPage(() => import("./pages/coaching/FicheEleveAppels"));
+const ReglagesAppels = lazyPage(() => import("./pages/coaching/ReglagesAppels"));
 const RolePlayAdmin = lazyPage(() => import("./pages/admin/role-play/RolePlayAdmin"));
 const QuizList = lazyPage(() => import("./pages/training/QuizList"));
 const QuizPage = lazyPage(() => import("./pages/training/QuizPage"));
@@ -366,6 +369,8 @@ const FullApp = () => (
                   <Route path="/training/role-play/appels" element={<PassGuard allowCollab><MesAppels /></PassGuard>} />
                   <Route path="/training/role-play/nouvel-appel" element={<PassGuard allowCollab><NouvelAppel /></PassGuard>} />
                   <Route path="/training/role-play/appels/:id" element={<PassGuard allowCollab><MonAppel /></PassGuard>} />
+                  <Route path="/training/role-play/bibliotheque" element={<PassGuard allowCollab><BibliothequeAppels /></PassGuard>} />
+                  <Route path="/training/role-play/bibliotheque/:id" element={<PassGuard allowCollab><BibliothequeAppels /></PassGuard>} />
                   <Route path="/training/quiz" element={<PassGuard allowCollab><QuizList /></PassGuard>} />
                   <Route path="/training/quiz/:id" element={<PassGuard allowCollab><QuizPage /></PassGuard>} />
                   <Route path="/training/:slug" element={<FormationDetail />} />
@@ -376,6 +381,8 @@ const FullApp = () => (
                   <Route path="/coaching/calendar" element={<PassGuard><CoachingCalendar /></PassGuard>} />
                   {/* Analyse d'appels (V1 coach, 25/10/2026) : réservé aux coachs et au CEO, vérifié dans les pages */}
                   <Route path="/coaching/analyse-appels" element={<AnalyseAppels />} />
+                  <Route path="/coaching/analyse-appels/reglages" element={<ReglagesAppels />} />
+                  <Route path="/coaching/analyse-appels/eleve/:eleveId" element={<FicheEleveAppels />} />
                   <Route path="/coaching/analyse-appels/:id" element={<AnalyseAppel />} />
                   <Route path="/parcours/:slug" element={<PassGuard><ParcoursView /></PassGuard>} />
                   <Route path="/parcours/:slug/chapitre/:chapitreId" element={<PassGuard><ParcoursChapitreDetail /></PassGuard>} />

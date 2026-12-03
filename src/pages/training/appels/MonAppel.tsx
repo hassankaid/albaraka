@@ -5,9 +5,9 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, Clock, Loader2, Trash2 } from "lucide-react";
+import { ArrowLeft, Clock, Loader2, Star, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { marquerRetourLu, supprimerMonAppel, useEcouteMonAppel, useMesAppels, useMonAppel } from "@/hooks/useMesAppels";
+import { marquerRetourLu, repondreBibliotheque, supprimerMonAppel, useEcouteMonAppel, useMesAppels, useMonAppel } from "@/hooks/useMesAppels";
 import { PanneauEcoute, useLecteur } from "@/components/appels/PanneauEcoute";
 import { avecVoix, duree, nomType, prenom } from "@/lib/appels/retour";
 import { nomNature, nomResultat } from "@/lib/appels/eleve";
@@ -25,6 +25,21 @@ export default function MonAppel() {
   const { data: audio } = useEcouteMonAppel(a);
   const lecteur = useLecteur();
   const [suppression, setSuppression] = useState(false);
+  const [reponse, setReponse] = useState(false);
+
+  async function repondre(accord: boolean) {
+    setReponse(true);
+    try {
+      await repondreBibliotheque(id!, accord);
+      await qc.invalidateQueries({ queryKey: ["mon-appel", id] });
+      qc.invalidateQueries({ queryKey: ["appels-bibliotheque"] });
+      toast.success(accord ? "Merci : ton appel est maintenant dans la bibliothèque." : "C'est noté : ton appel ne sera pas partagé.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Ta réponse n'a pas pu être enregistrée.");
+    } finally {
+      setReponse(false);
+    }
+  }
 
   // le retour est lu dès que l'élève ouvre la fiche
   useEffect(() => {
@@ -74,6 +89,37 @@ export default function MonAppel() {
 
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
         <div className="min-w-0 space-y-5">
+          {/* bibliothèque des meilleurs appels : rien n'est partagé sans l'accord de l'élève */}
+          {a.biblio === "propose" && (
+            <section className="space-y-3 rounded-xl border border-amber-500/50 bg-amber-500/10 p-5" data-testid="demande-bibliotheque">
+              <p className="flex items-center gap-2 font-semibold">
+                <Star className="h-5 w-5 text-amber-500" /> {a.coach || "Ton coach"} propose ton appel comme exemple
+              </p>
+              <p className="text-sm text-foreground/85">
+                Il aimerait le partager dans la bibliothèque des meilleurs appels : les autres élèves pourraient l'écouter, lire sa transcription et le retour que tu as
+                reçu. Sans ton accord, rien n'est partagé. Tu pourras changer d'avis plus tard.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => repondre(true)} disabled={reponse} data-testid="accepter-bibliotheque">
+                  {reponse && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} J'accepte de le partager
+                </Button>
+                <Button variant="outline" onClick={() => repondre(false)} disabled={reponse} data-testid="refuser-bibliotheque">
+                  Je préfère ne pas le partager
+                </Button>
+              </div>
+            </section>
+          )}
+          {a.biblio === "accepte" && (
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 text-sm" data-testid="dans-la-bibliotheque">
+              <p className="flex items-center gap-2">
+                <Star className="h-4 w-4 text-amber-500" /> Cet appel est dans la bibliothèque des meilleurs appels.
+              </p>
+              <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => repondre(false)} disabled={reponse}>
+                Le retirer de la bibliothèque
+              </Button>
+            </section>
+          )}
+
           {/* le retour du coach, ou l'attente */}
           {a.etat === "retour_recu" && a.message ? (
             <section className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-5" data-testid="retour-du-coach">

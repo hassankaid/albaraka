@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, Clock, Loader2, MessageSquareText, Mic, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Clock, Loader2, MessageSquareText, Mic, Plus, Star, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
@@ -150,6 +150,8 @@ export default function MesAppels() {
                 <p className="font-semibold">
                   {nomNature(a.nature)} · {nomType(a.type_appel)}
                   {a.essai && <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase text-muted-foreground">Essai</span>}
+                  {a.biblio === "propose" && <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-700 dark:text-amber-300">Ton accord est demandé</span>}
+                  {a.biblio === "accepte" && <Star className="ml-2 inline h-3.5 w-3.5 text-amber-500" aria-label="Dans la bibliothèque" />}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {jour(a.soumis_le ?? a.cree_le)}
@@ -184,6 +186,21 @@ export default function MesAppels() {
           ))}
         </ul>
       )}
+
+      <Link
+        to="/training/role-play/bibliotheque"
+        className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm transition-colors hover:border-primary/50"
+        data-testid="lien-bibliotheque"
+      >
+        <span className="flex items-center gap-2">
+          <Star className="h-4 w-4 text-amber-500" />
+          <span>
+            <span className="font-semibold">Les meilleurs appels</span>
+            <span className="text-muted-foreground"> · écoute des appels exemplaires d'autres élèves, avec le retour de leur coach.</span>
+          </span>
+        </span>
+        <span className="text-muted-foreground">→</span>
+      </Link>
 
       {profile?.role === "ceo" && (
         <label className="flex items-center gap-3 rounded-xl border border-dashed border-border px-4 py-3 text-sm" data-testid="mode-essai">

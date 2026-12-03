@@ -30,6 +30,8 @@ import { PanneauEcoute, useLecteur } from "@/components/appels/PanneauEcoute";
 import { ValidationAppel } from "@/components/appels/ValidationAppel";
 import { InfosAppelEleve } from "@/components/appels/InfosAppelEleve";
 import { MessageEleve, type BrouillonMessage } from "@/components/appels/MessageEleve";
+import { SuiviAxes } from "@/components/appels/SuiviAxes";
+import { BibliothequeCoach } from "@/components/appels/BibliothequeCoach";
 import { cn } from "@/lib/utils";
 
 const quand = (iso: string) => new Date(iso).toLocaleString("fr-FR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
@@ -87,7 +89,11 @@ export default function AnalyseAppel() {
         </Link>
       </Button>
       <div className="order-3 w-full min-w-0 sm:order-none sm:w-auto sm:flex-1">
-        <h1 className="truncate text-xl font-bold">{a.eleve?.full_name ?? "Élève"}</h1>
+        <h1 className="truncate text-xl font-bold">
+          <Link to={`/coaching/analyse-appels/eleve/${a.eleve_id}`} className="hover:underline" title="Voir la fiche de l'élève">
+            {a.eleve?.full_name ?? "Élève"}
+          </Link>
+        </h1>
         <p className="text-sm text-muted-foreground">
           {a.nature ? `${nomNature(a.nature)} · ` : ""}
           {nomType(a.type_appel)} · {duree(a.duree_s)} ·{" "}
@@ -387,6 +393,8 @@ export default function AnalyseAppel() {
             </Button>
           )}
         </div>
+        <BibliothequeCoach a={a} prenomEleve={prenomEleve} vraisAppelsAcceptes={reglages.biblio_vrais_appels} onChange={recharger} />
+        <SuiviAxes axes={analyse?.suivi_axes} />
         <InfosAppelEleve a={a} />
       </div>
     );
@@ -401,6 +409,7 @@ export default function AnalyseAppel() {
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
         <div className="order-2 min-w-0 space-y-5 lg:order-1">
           <InfosAppelEleve a={a} />
+          <SuiviAxes axes={a.analyse_ia?.suivi_axes} onEcouter={lecteur.ecouter} />
           <ValidationAppel
             key={`${a.id}-${a.voix_inversees}-${a.analyse_ia ? "ia" : ""}`}
             appelId={a.id}

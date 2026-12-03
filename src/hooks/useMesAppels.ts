@@ -9,6 +9,8 @@ import {
   modeEssai,
   REGLAGES_PAR_DEFAUT,
   TYPES_MIME_APPEL,
+  type AppelBibliotheque,
+  type AppelBibliothequeDetail,
   type AppelEleveDetail,
   type MesAppels,
   type NatureAppel,
@@ -154,6 +156,36 @@ export function useEcouteMonAppel(a: Pick<AppelEleveDetail, "audio_path" | "fich
       const { data, error } = await supabase.storage.from(BUCKET_APPELS).createSignedUrl(chemin!, 3600);
       if (error) throw error;
       return data.signedUrl;
+    },
+  });
+}
+
+// ── bibliothèque des meilleurs appels
+/** L'élève accepte (ou refuse, ou retire son accord) que son appel soit partagé aux autres élèves. */
+export async function repondreBibliotheque(id: string, accord: boolean) {
+  const { error } = await db.rpc("appel_biblio_repondre", { p_id: id, p_accord: accord });
+  if (error) throw error;
+}
+
+export function useBibliotheque() {
+  return useQuery({
+    queryKey: ["appels-bibliotheque"],
+    queryFn: async (): Promise<AppelBibliotheque[]> => {
+      const { data, error } = await db.rpc("bibliotheque_appels");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+}
+
+export function useAppelBibliotheque(id: string | undefined) {
+  return useQuery({
+    queryKey: ["appel-bibliotheque", id],
+    enabled: !!id,
+    queryFn: async (): Promise<AppelBibliothequeDetail> => {
+      const { data, error } = await db.rpc("bibliotheque_appel", { p_id: id });
+      if (error) throw error;
+      return data;
     },
   });
 }

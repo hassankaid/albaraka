@@ -6,7 +6,7 @@
 // Réservé aux coachs (profiles.is_coach) et à l'administrateur.
 import { useMemo, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { AlertTriangle, Loader2, Plus, Search } from "lucide-react";
+import { AlertTriangle, Loader2, Plus, Search, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -100,9 +100,18 @@ export default function AnalyseAppels() {
             {delaiMoyen != null ? ` · délai moyen de retour sur 30 jours : ${dureeHumaine(delaiMoyen)}` : ""}
           </p>
         </div>
-        <Button variant="outline" className="gap-2" onClick={() => setDepot(true)} data-testid="analyser-appel">
-          <Plus className="h-4 w-4" /> Déposer pour un élève
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {profile?.role === "ceo" && (
+            <Button asChild variant="ghost" className="gap-2 text-muted-foreground" data-testid="lien-reglages">
+              <Link to="/coaching/analyse-appels/reglages">
+                <Settings2 className="h-4 w-4" /> Réglages
+              </Link>
+            </Button>
+          )}
+          <Button variant="outline" className="gap-2" onClick={() => setDepot(true)} data-testid="analyser-appel">
+            <Plus className="h-4 w-4" /> Déposer pour un élève
+          </Button>
+        </div>
       </div>
 
       {enRetard.length > 0 && (
@@ -225,7 +234,9 @@ export default function AnalyseAppels() {
                   <tr key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 md:table-row md:px-0 md:py-0" data-testid="ligne-appel">
                     <td className="w-full md:w-auto md:px-4 md:py-3">
                       <p className="font-semibold">
-                        {a.eleve?.full_name ?? "—"}
+                        <Link to={`/coaching/analyse-appels/eleve/${a.eleve_id}`} className="hover:underline" title="Voir la fiche de l'élève">
+                          {a.eleve?.full_name ?? "—"}
+                        </Link>
                         {a.essai_de && <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase text-muted-foreground">Essai</span>}
                       </p>
                       <p className="text-xs text-muted-foreground">{a.eleve?.email}</p>

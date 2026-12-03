@@ -5,7 +5,17 @@ import { useQuery } from "@tanstack/react-query";
 import * as tus from "tus-js-client";
 import { supabase } from "@/integrations/supabase/client";
 import type { Analyse, StatutAppel, Tour } from "@/lib/appels/retour";
-import { FORMATS_ACCEPTES, modeEssai, REGLAGES_PAR_DEFAUT, TYPES_MIME_APPEL, type ReglagesAppels } from "@/lib/appels/eleve";
+import {
+  FORMATS_ACCEPTES,
+  modeEssai,
+  REGLAGES_PAR_DEFAUT,
+  TYPES_MIME_APPEL,
+  type EtapeGrille,
+  type FicheEleve,
+  type Referentiel,
+  type ReglagesAppels,
+  type VersionGrille,
+} from "@/lib/appels/eleve";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
@@ -35,10 +45,11 @@ export interface AppelResume {
   lead_id: string | null;
   hors_crm: boolean;
   essai_de: string | null;
+  eleve_id: string;
+  biblio_statut: "propose" | "accepte" | "refuse" | null;
 }
 
 export interface AppelDetail extends AppelResume {
-  eleve_id: string;
   fichier_nom: string | null;
   fichier_path: string | null;
   audio_path: string | null;
@@ -74,7 +85,7 @@ const enCours = (s: StatutAppel) => s === "depose" || s === "en_cours";
 
 const CHAMPS_RESUME =
   "id, cree_le, statut, etape, type_appel, duree_s, note_ia, note_finale, erreur, alerte_duree:analyse_ia->>alerte_duree, " +
-  "origine, nature, capture, soumis_le, envoye_le, lu_le, resultat, lead_id, hors_crm, essai_de, " +
+  "origine, nature, capture, soumis_le, envoye_le, lu_le, resultat, lead_id, hors_crm, essai_de, eleve_id, biblio_statut, " +
   "eleve:profiles!appels_analyses_eleve_id_fkey(full_name, email), coach:profiles!appels_analyses_coach_id_fkey(full_name)";
 
 export function useAppels() {
@@ -105,7 +116,7 @@ export function useAppel(id: string | undefined) {
         .from("appels_analyses")
         .select(
           CHAMPS_RESUME +
-            ", eleve_id, fichier_nom, fichier_path, audio_path, audio_supprime_le, prospect_informe, voix_inversees, transcription, mesures, " +
+            ", fichier_nom, fichier_path, audio_path, audio_supprime_le, prospect_informe, voix_inversees, transcription, mesures, " +
             "analyse_ia, analyse_coach, nb_corrections, exemple_reference, referentiel_version, valide_le, " +
             "auto_bien, auto_bloque, message, message_genere, motif_refus, " +
             "valideur:profiles!appels_analyses_valide_par_fkey(full_name)",
@@ -323,4 +334,109 @@ export function useReglagesAppels() {
       return { ...REGLAGES_PAR_DEFAUT, ...(data ?? {}) };
     },
   });
+}
+
+// ── bibliothèque des meilleurs appels (le coach propose, l'élève décide)
+export async function proposerBibliotheque(id: string) {
+  const { error } = await db.rpc("appel_biblio_proposer", { p_id: id });
+  if (error) throw error;
+}
+
+export async function retirerBibliotheque(id: string) {
+  const { error } = await db.rpc("appel_biblio_retirer", { p_id: id });
+  if (error) throw error;
+}
+
+// ── fiche d'un élève : statistiques, défauts qui reviennent, tous ses appels
+export function useFicheEleve(eleveId: string | undefined) {
+  return useQuery({
+    queryKey: ["appels-fiche-eleve", eleveId],
+    enabled: !!eleveId,
+    queryFn: async (): Promise<FicheEleve> => {
+      const { data, error } = await db.rpc("appels_fiche_eleve", { p_eleve: eleveId });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+// ── administrateur : réglages et grilles d'analyse
+export async function enregistrerReglages(r: Partial<ReglagesAppels>) {
+  const { error } = await db.rpc("appels_reglages_enregistrer", { p: { ...r, quota_semaine: r.quota_semaine ?? "" } });
+  if (error) throw error;
+}
+
+export function useVersionsGrilles(actif: boolean) {
+  return useQuery({
+    queryKey: ["appels-grilles"],
+    enabled: actif,
+    queryFn: async (): Promise<VersionGrille[]> => {
+      const { data, error } = await db.rpc("appels_referentiels_liste");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+}
+
+export async function lireReferentiel(id: string): Promise<Referentiel> {
+  const { data, error } = await db.rpc("appels_referentiel_lire", { p_id: id });
+  if (error) throw error;
+  return data;
+}
+
+/** Enregistre une nouvelle version (inactive). `brouillon` : la version inactive qu'on continue de modifier. */
+export async function enregistrerReferentiel(r: {
+  type_appel: string;
+  contenu: string;
+  grille: EtapeGrille[];
+  penalite_enregistrement: number;
+  duree_min_s: number | null;
+  duree_max_s: number | null;
+  format: string;
+  brouillon?: string | null;
+}): Promise<string> {
+  const { data, error } = await db.rpc("appels_referentiel_enregistrer", {
+    p_type: r.type_appel,
+    p_contenu: r.contenu,
+    p_grille: r.grille.map((e) => ({ ...e, code: e.code.trim(), nom: e.nom.trim(), poids: Number(e.poids) })),
+    p_penalite: r.penalite_enregistrement,
+    p_duree_min_s: r.duree_min_s,
+    p_duree_max_s: r.duree_max_s,
+    p_format: r.format,
+    p_brouillon: r.brouillon ?? null,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function activerReferentiel(id: string, actif = true) {
+  const { error } = await db.rpc("appels_referentiel_activer", { p_id: id, p_actif: actif });
+  if (error) throw error;
+}
+
+export async function supprimerReferentiel(id: string) {
+  const { error } = await db.rpc("appels_referentiel_supprimer", { p_id: id });
+  if (error) throw error;
+}
+
+/**
+ * Export pour l'amélioration de l'outil (cahier du 07/11/2026, section 5) : pour chaque appel,
+ * l'analyse d'origine de l'IA et la version finale du coach, le message généré et le message envoyé.
+ */
+export async function exporterAppels(depuis: string | null): Promise<Blob> {
+  let q = db
+    .from("appels_analyses")
+    .select(
+      "id, cree_le, soumis_le, origine, nature, type_appel, duree_s, statut, referentiel_version, note_ia, note_finale, nb_corrections, " +
+        "exemple_reference, biblio_statut, auto_bien, auto_bloque, analyse_ia, analyse_coach, message_genere, message, envoye_le, valide_le, " +
+        "eleve:profiles!appels_analyses_eleve_id_fkey(full_name), coach:profiles!appels_analyses_coach_id_fkey(full_name)",
+    )
+    .in("statut", ["a_valider", "valide"])
+    .is("essai_de", null)
+    .order("cree_le", { ascending: true })
+    .limit(1000);
+  if (depuis) q = q.gte("cree_le", depuis);
+  const { data, error } = await q;
+  if (error) throw error;
+  return new Blob([JSON.stringify({ exporte_le: new Date().toISOString(), appels: data ?? [] }, null, 2)], { type: "application/json" });
 }

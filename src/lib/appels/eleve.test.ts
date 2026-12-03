@@ -5,6 +5,7 @@ import {
   dureeHumaine,
   echeance,
   envoisRestants,
+  erreurGrille,
   REGLAGES_PAR_DEFAUT,
   roleDuType,
   statutFile,
@@ -130,5 +131,20 @@ describe("côté élève", () => {
       a({ nature: "vrai", etat: "brouillon" }),
     ]);
     expect(c).toEqual({ faits: 2, vrais: 1 });
+  });
+});
+
+describe("grilles d'analyse", () => {
+  const etape = (code: string, poids: number) => ({ code, nom: `Étape ${code}`, poids });
+
+  it("accepte une grille dont les poids font 100", () => {
+    expect(erreurGrille([etape("P1", 40), etape("P2", 60)])).toBeNull();
+  });
+
+  it("refuse une grille vide, incomplète, en double ou mal pondérée", () => {
+    expect(erreurGrille([])).toMatch(/au moins une étape/);
+    expect(erreurGrille([{ code: "P1", nom: " ", poids: 100 }])).toMatch(/un code, un nom et un poids/);
+    expect(erreurGrille([etape("P1", 50), etape("P1", 50)])).toMatch(/même code/);
+    expect(erreurGrille([etape("P1", 40), etape("P2", 50)])).toBe("Les poids des étapes doivent faire 100 (ils font 90).");
   });
 });

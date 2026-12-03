@@ -528,8 +528,32 @@ Réponds UNIQUEMENT avec un objet JSON valide de cette forme (toutes les étapes
 {SCHEMA.replace(' "analyse_globale"', forme_listes + ' "analyse_globale"', 1)}"""
 
 
+STATUTS_AXE = ("corrige", "en_progres", "non_corrige", "non_observable")
+FORME_SUIVI = ' "suivi_axes": [{"axe":"","statut":"corrige|en_progres|non_corrige|non_observable","constat":"","tour":0,"citation":""}],\n'
+
+
+def suivi_des_axes(ctx):
+    """Les priorités données à l'élève dans son dernier retour (cahier du 07/11/2026, section 4) :
+    l'IA dit au coach si elles sont corrigées dans cet appel. Renvoie (section de consigne, forme JSON)."""
+    priorites = [str(x).strip() for x in ((ctx.get("axes_precedents") or {}).get("priorites") or []) if str(x or "").strip()]
+    if not priorites:
+        return "", ""
+    liste = "\n".join(f"{i}. {x}" for i, x in enumerate(priorites, 1))
+    return f"""# Suivi : les priorités données à l'élève dans son dernier retour
+{liste}
+
+Dans « suivi_axes », pour CHACUNE de ces priorités, dans le même ordre et avec son texte recopié dans « axe » :
+- « statut » : "corrige" (il le fait bien dans cet appel), "en_progres" (mieux, mais pas encore acquis), "non_corrige" (le même défaut revient) ou "non_observable" (l'appel ne permettait pas de le voir) ;
+- « constat » : une phrase pour le coach, qui dit ce qu'on observe dans cet appel ;
+- « tour » et « citation » : le passage qui le montre (laisse vide si non observable).
+Ce suivi est lu par le coach, pas par l'élève. Un défaut qui revient a aussi sa place dans « points » du retour.
+
+""", FORME_SUIVI
+
+
 def consigne_coach(ctx, tours, mesures):
     ref = ctx["referentiel"]
+    suivi, forme_suivi = suivi_des_axes(ctx)
     codes = ", ".join(e["code"] for e in ref["grille"])
     listes, forme_listes = listes_a_cocher(ref["grille"])
     transcript = "\n".join(f"T{t['n']} [{mmss(t['t0'])}] {t['loc']} : {t['texte']}" for t in tours)
@@ -541,7 +565,7 @@ Type d'appel déclaré : {ctx['type_appel']}. Le SETTER est l'élève évalué. 
 {ref['contenu']}
 
 {listes}
-{exemples_de_reference(ctx.get('exemples'))}# Mesures
+{exemples_de_reference(ctx.get('exemples'))}{suivi}# Mesures
 Durée totale : {mmss(mesures['duree_s'])}. Part de parole du setter : {mesures['part_setter_pct']} % (la transcription rate une partie des réponses très courtes du prospect).
 Blancs de 3 s ou plus après une phrase du setter : {blancs}
 
@@ -550,7 +574,7 @@ Blancs de 3 s ou plus après une phrase du setter : {blancs}
 
 {CONSIGNE_COACH}
 Réponds UNIQUEMENT avec un objet JSON valide de cette forme (toutes les étapes {codes}). Dans tes textes, écris toujours « Salamou ‘alaykoum » en entier, jamais « Salam » ni « Salem » ; écris « AL BARAKA ». Les citations sont copiées MOT POUR MOT depuis la transcription. Dans les valeurs texte, n'utilise jamais le caractère " (guillemet droit) : utilise « ».
-{SCHEMA_COACH.replace(' "retour"', forme_listes + ' "retour"', 1)}"""
+{SCHEMA_COACH.replace(' "retour"', forme_listes + forme_suivi + ' "retour"', 1)}"""
 
 
 def analyser(ctx, tours, mesures, essais=3):
@@ -630,6 +654,19 @@ def verifier(analyse, tours, ctx, mesures):
     for o in (analyse.get("retour") or {}).get("points") or []:
         if not ok(o, "retour"):
             o["citation"] = ""
+    # suivi des priorités du dernier retour : seulement s'il y en avait, avec des statuts connus
+    attendus = (ctx.get("axes_precedents") or {}).get("priorites") or []
+    suivi = []
+    for o in (analyse.get("suivi_axes") or []) if attendus else []:
+        if not isinstance(o, dict) or not str(o.get("axe") or "").strip():
+            continue
+        o["axe"], o["constat"] = str(o["axe"]).strip(), str(o.get("constat") or "").strip()
+        o["statut"] = o.get("statut") if o.get("statut") in STATUTS_AXE else "non_observable"
+        if not ok(o, "suivi"):
+            o["citation"] = ""
+        suivi.append(o)
+    analyse["suivi_axes"] = suivi[:len(attendus)]
+    analyse["_axes_de"] = (ctx.get("axes_precedents") or {}).get("appel_id") if attendus else None
     analyse["mots_faiblesse"] = [o for o in analyse.get("mots_faiblesse") or [] if o.get("citation")]
     for e in analyse.get("etapes") or []:
         e["citations"] = [c for c in e.get("citations") or [] if ok(c, "etape " + str(e.get("code")))]
