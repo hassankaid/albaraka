@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cheminMorceau, chrono, formatEnregistrement, messageMicro, ordonnerMorceaux } from "@/lib/appels/enregistreur";
+import { cheminMorceau, chrono, formatEnregistrement, messageMicro, microParDefaut, ordonnerMorceaux } from "@/lib/appels/enregistreur";
 
 describe("enregistrement dans le navigateur", () => {
   it("choisit le format que le navigateur sait enregistrer", () => {
@@ -30,5 +30,13 @@ describe("enregistrement dans le navigateur", () => {
     expect(messageMicro(new DOMException("", "NotFoundError"))).toMatch(/Aucun micro/);
     expect(messageMicro(new DOMException("", "NotReadableError"))).toMatch(/déjà utilisé/);
     expect(messageMicro(new Error("x"))).toMatch(/n'a pas pu démarrer/);
+  });
+});
+
+describe("choix du micro", () => {
+  it("propose d'abord le micro choisi par l'appareil, sinon le premier de la liste", () => {
+    expect(microParDefaut([{ id: "iphone", nom: "Micro de l'iPhone" }, { id: "default", nom: "Micro MacBook Pro" }])).toBe("default");
+    expect(microParDefaut([{ id: "a", nom: "Micro A" }, { id: "b", nom: "Micro B" }])).toBe("a");
+    expect(microParDefaut([])).toBeUndefined();
   });
 });

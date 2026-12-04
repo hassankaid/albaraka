@@ -3,10 +3,12 @@
 // l'enregistrement ». Le son est sauvegardé sur la plateforme toutes les 10 secondes.
 // Pour un vrai appel passé au téléphone : le téléphone est en haut-parleur, et c'est un autre
 // appareil (ordinateur, tablette) qui enregistre les deux voix.
+import { useState } from "react";
 import { Loader2, Mic } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useEnregistreur } from "@/hooks/useEnregistreur";
 import { VoyantEnregistrement } from "@/components/appels/VoyantEnregistrement";
+import { ChoixMicro } from "@/components/appels/ChoixMicro";
 import type { FormatEnregistrement } from "@/lib/appels/enregistreur";
 
 export function EnregistreurAppel({
@@ -20,12 +22,13 @@ export function EnregistreurAppel({
   onMorceau: (morceau: Blob, n: number) => Promise<void>;
   onTermine: (fichier: File) => void;
 }) {
+  const [micro, setMicro] = useState<string | undefined>();
   const e = useEnregistreur({
     // Pas de filtre de bruit ni d'annulation d'écho : la voix du prospect sort d'un haut-parleur,
     // ces filtres la prendraient pour du bruit et l'effaceraient.
     obtenirSource: async () => {
       const flux = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true, channelCount: 1 },
+        audio: { ...(micro ? { deviceId: { exact: micro } } : {}), echoCancellation: false, noiseSuppression: false, autoGainControl: true, channelCount: 1 },
       });
       return { flux, liberer: () => flux.getTracks().forEach((t) => t.stop()) };
     },
@@ -61,11 +64,12 @@ export function EnregistreurAppel({
         />
       ) : (
         <div className="space-y-3">
+          <ChoixMicro valeur={micro} onChange={setMicro} actif={e.etat === "pret" || e.etat === "erreur"} />
           <Button size="lg" className="w-full gap-2" onClick={e.demarrer} disabled={e.etat === "demande"} data-testid="demarrer-enregistrement">
             {e.etat === "demande" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />} Démarrer l'enregistrement
           </Button>
           <p className="text-center text-xs text-muted-foreground">
-            Ton navigateur va te demander l'accès au micro. Garde cette page ouverte et l'écran allumé pendant tout l'appel.
+            Garde cette page ouverte et l'écran allumé pendant tout l'appel.
           </p>
           {e.erreur && (
             <p className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm" role="alert" data-testid="erreur-micro">

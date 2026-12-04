@@ -49,3 +49,13 @@ export function messageMicro(e: unknown): string {
   if (nom === "NotReadableError") return "Le micro est déjà utilisé par une autre application (un appel en cours ?). Ferme-la, puis réessaie.";
   return "L'enregistrement n'a pas pu démarrer sur cet appareil.";
 }
+
+export interface Micro {
+  id: string;
+  nom: string;
+}
+
+/** Le micro à proposer d'abord : celui que le système a choisi par défaut, sinon le premier. */
+export function microParDefaut(micros: Micro[]): string | undefined {
+  return (micros.find((m) => m.id === "default") ?? micros[0])?.id;
+}

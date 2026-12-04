@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { lienSalle, useSalleVisio, type RoleSalle } from "@/hooks/useSalleVisio";
 import { useEnregistreur } from "@/hooks/useEnregistreur";
 import { VoyantEnregistrement } from "@/components/appels/VoyantEnregistrement";
+import { ChoixMicro } from "@/components/appels/ChoixMicro";
 import type { FormatEnregistrement } from "@/lib/appels/enregistreur";
 
 function Vignette({ flux, nom, moi, sansImage }: { flux: MediaStream | null; nom: string; moi?: boolean; sansImage: boolean }) {
@@ -51,6 +52,7 @@ export function SalleVisio({
 }) {
   const salle = useSalleVisio({ code, role, nom });
   const [sansCamera, setSansCamera] = useState(false);
+  const [micro, setMicro] = useState<string | undefined>();
   const [copie, setCopie] = useState(false);
   const hote = role === "hote";
   const e = useEnregistreur({
@@ -90,13 +92,14 @@ export function SalleVisio({
             )}
           </ul>
         </div>
+        <ChoixMicro valeur={micro} onChange={setMicro} actif={salle.etat === "dehors" || salle.etat === "erreur"} />
         <label className="flex cursor-pointer items-center gap-2 text-sm">
           <Checkbox checked={sansCamera} onCheckedChange={(v) => setSansCamera(v === true)} data-testid="sans-camera" /> Sans caméra (le son seulement)
         </label>
-        <Button size="lg" className="w-full gap-2" onClick={() => salle.rejoindre(!sansCamera)} disabled={salle.etat === "demande"} data-testid="entrer-salle">
+        <Button size="lg" className="w-full gap-2" onClick={() => salle.rejoindre(!sansCamera, micro)} disabled={salle.etat === "demande"} data-testid="entrer-salle">
           {salle.etat === "demande" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Video className="h-4 w-4" />} {hote ? "Ouvrir la salle" : "Rejoindre le roleplay"}
         </Button>
-        <p className="text-center text-xs text-muted-foreground">Ton navigateur va te demander l'accès au micro{sansCamera ? "" : " et à la caméra"}.</p>
+        {!sansCamera && <p className="text-center text-xs text-muted-foreground">Ton navigateur va te demander l'accès à la caméra.</p>}
         {salle.erreur && (
           <p className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm" role="alert" data-testid="erreur-salle">
             {salle.erreur}

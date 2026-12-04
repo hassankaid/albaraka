@@ -132,10 +132,10 @@ export function useSalleVisio(p: { code: string; role: RoleSalle; nom: string })
 
   /** Entre dans la salle : le navigateur demande le micro (et la caméra si elle est souhaitée). */
   const rejoindre = useCallback(
-    async (avecCamera: boolean) => {
+    async (avecCamera: boolean, micro?: string) => {
       setErreur(null);
       setEtat("demande");
-      const son = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+      const son = { ...(micro ? { deviceId: { exact: micro } } : {}), echoCancellation: true, noiseSuppression: true, autoGainControl: true };
       try {
         try {
           local.current = await navigator.mediaDevices.getUserMedia({ audio: son, video: avecCamera ? { width: 640, height: 360 } : false });
