@@ -6,6 +6,8 @@ import {
   echeance,
   envoisRestants,
   erreurGrille,
+  estAdresseDEssai,
+  modeEssai,
   REGLAGES_PAR_DEFAUT,
   roleDuType,
   statutFile,
@@ -146,5 +148,24 @@ describe("grilles d'analyse", () => {
     expect(erreurGrille([{ code: "P1", nom: " ", poids: 100 }])).toMatch(/un code, un nom et un poids/);
     expect(erreurGrille([etape("P1", 50), etape("P1", 50)])).toMatch(/même code/);
     expect(erreurGrille([etape("P1", 40), etape("P2", 50)])).toBe("Les poids des étapes doivent faire 100 (ils font 90).");
+  });
+});
+
+describe("mode essai", () => {
+  it("est actif d'office sur une adresse d'essai, jamais sur la plateforme en ligne", () => {
+    expect(estAdresseDEssai("localhost")).toBe(true);
+    expect(estAdresseDEssai("albaraka-abc123-ethicarena.vercel.app")).toBe(true);
+    expect(estAdresseDEssai("plateforme.albarakaecosysteme.com")).toBe(false);
+    localStorage.removeItem("appels-essai");
+    expect(modeEssai("albaraka-abc123-ethicarena.vercel.app")).toBe(true);
+    expect(modeEssai("plateforme.albarakaecosysteme.com")).toBe(false);
+  });
+
+  it("suit le choix de l'administrateur quand il l'a réglé", () => {
+    localStorage.setItem("appels-essai", "0");
+    expect(modeEssai("localhost")).toBe(false);
+    localStorage.setItem("appels-essai", "1");
+    expect(modeEssai("plateforme.albarakaecosysteme.com")).toBe(true);
+    localStorage.removeItem("appels-essai");
   });
 });

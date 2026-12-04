@@ -224,18 +224,26 @@ export function compteurRoleplays(appels: AppelEleve[]): { faits: number; vrais:
 }
 
 const MODE_ESSAI = "appels-essai";
-/** Mode essai (administrateur seulement) : les appels créés ne sont vus que par lui et ne préviennent personne. */
-export function modeEssai(): boolean {
+
+/** Une adresse d'essai (poste du développeur, déploiement de test) : jamais la plateforme en ligne. */
+export const estAdresseDEssai = (hote: string) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(hote) || hote.endsWith(".vercel.app");
+
+/**
+ * Mode essai (administrateur seulement) : les appels créés ne sont vus que par lui et ne préviennent
+ * personne. Sur une adresse d'essai il est actif d'office, pour qu'un essai n'arrive jamais dans la
+ * file des coachs par oubli ; sur la plateforme en ligne, il faut l'activer.
+ */
+export function modeEssai(hote: string = typeof window === "undefined" ? "" : window.location.hostname): boolean {
   try {
-    return localStorage.getItem(MODE_ESSAI) === "1";
+    const choix = localStorage.getItem(MODE_ESSAI);
+    return choix === "1" || (choix !== "0" && estAdresseDEssai(hote));
   } catch {
-    return false;
+    return estAdresseDEssai(hote);
   }
 }
 export function reglerModeEssai(actif: boolean) {
   try {
-    if (actif) localStorage.setItem(MODE_ESSAI, "1");
-    else localStorage.removeItem(MODE_ESSAI);
+    localStorage.setItem(MODE_ESSAI, actif ? "1" : "0");
   } catch {
     /* stockage indisponible */
   }
