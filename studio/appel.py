@@ -309,11 +309,21 @@ def transcrire_deux_canaux(source):
     # On repart des MOTS (horodatés au mot près) : les horaires des phrases sont trop larges quand un
     # canal est silencieux la moitié du temps (essai du 03/12/2026 : des tours se retrouvaient inversés).
     mots = sorted(({"loc": loc, **m} for loc, (ms, _) in voix.items() for m in ms), key=lambda m: m["s"])
+
+    def coller(texte, mot):
+        """Les mots arrivent découpés (« c », « 'est », « dis », « -moi ») : l'apostrophe et le trait d'union
+        d'un mot composé se recollent, la ponctuation aussi ; un tiret de dialogue, lui, reste séparé."""
+        if not texte:
+            return mot
+        if mot[0] in "'’" or mot[0] in ",.;:!?…" or (mot[0] == "-" and len(mot) > 1 and mot[1].isalpha() and texte[-1].isalpha()):
+            return texte + mot
+        return texte + " " + mot
+
     tours = []
     for m in mots:
         # même personne, et moins de 2 s de blanc : le tour de parole continue
         if tours and tours[-1]["loc"] == m["loc"] and m["s"] - tours[-1]["t1"] < 2.0:
-            tours[-1]["texte"] += " " + m["w"]
+            tours[-1]["texte"] = coller(tours[-1]["texte"], m["w"])
             tours[-1]["t1"] = m["e"]
         else:
             tours.append({"loc": m["loc"], "texte": m["w"], "t0": m["s"], "t1": m["e"]})
@@ -323,15 +333,12 @@ def transcrire_deux_canaux(source):
         if (len(fusion) >= 2 and fusion[-2]["loc"] == x["loc"] and len(fusion[-1]["texte"].split()) <= 2
                 and x["t0"] - fusion[-2]["t1"] < 2.5 and fusion[-1]["t1"] - fusion[-1]["t0"] < 1.2):
             court = fusion.pop()
-            fusion[-1]["texte"] += " " + x["texte"]
+            fusion[-1]["texte"] = coller(fusion[-1]["texte"], x["texte"])
             fusion[-1]["t1"] = x["t1"]
             fusion.append(court)
         else:
             fusion.append(x)
     tours = fusion
-    for x in tours:
-        # les mots arrivent découpés (« c », « 'est », « dis », « -moi ») : on recolle apostrophes et traits d'union
-        x["texte"] = re.sub(r"\s+([,.!?;:])", r"\1", re.sub(r"\s+(['’-])\s*", r"\1", x["texte"])).strip()
     for n, x in enumerate(tours, 1):
         x["n"] = n
     return (tours, sum(len(mots) for mots, _ in voix.values())) if tours else None
