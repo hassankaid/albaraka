@@ -289,6 +289,26 @@ def nombre_de_canaux(source):
     return int(brut) if brut.isdigit() else 1
 
 
+def recadrer_mots(mots, wav):
+    """Sur un canal où l'on se tait la moitié du temps, la transcription étire parfois un mot sur tout
+    un silence (« Wa » de 0,4 s à 13,4 s : essai du 04/12/2026), ce qui inverse des tours de parole.
+    Un mot ne dure pas plus d'une seconde et demie : on le ramène du côté où l'on entend vraiment la voix."""
+    a, sr = lire_wav(wav)
+    a = np.asarray(a, dtype=np.float32) / 32768
+
+    def voix_entendue(t0, t1):
+        morceau = a[int(max(0, t0) * sr):int(max(0, t1) * sr)]
+        return len(morceau) > 0 and float(np.sqrt((morceau ** 2).mean())) > 0.01
+
+    for m in mots:
+        if m["e"] - m["s"] > 1.5:
+            if voix_entendue(m["e"] - 0.4, m["e"]) and not voix_entendue(m["s"], m["s"] + 0.4):
+                m["s"] = round(m["e"] - 0.5, 2)
+            else:
+                m["e"] = round(m["s"] + 0.5, 2)
+    return mots
+
+
 def transcrire_deux_canaux(source):
     """Roleplay en visio : la voix de l'élève est sur le canal gauche, celle de son partenaire sur le
     canal droit (useSalleVisio). Chaque canal est transcrit à part : on sait toujours qui parle,
@@ -301,7 +321,8 @@ def transcrire_deux_canaux(source):
         if part_audible(wav) < 0.02:
             return None
         try:
-            voix[loc] = transcrire(wav)
+            mots_du_canal, segments = transcrire(wav)
+            voix[loc] = (recadrer_mots(mots_du_canal, wav), segments)
         except ValueError:  # moins de 20 mots sur ce canal : un prospect très bref reste possible
             if loc == "SETTER":
                 return None
