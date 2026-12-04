@@ -309,7 +309,18 @@ export default function NouvelAppel() {
           <Question n={1} titre="C'est…">
             <div className="grid gap-2 sm:grid-cols-2">
               {NATURES.map((n) => (
-                <Choix key={n.cle} actif={nature === n.cle} onClick={() => setNature(n.cle)} testid={`nature-${n.cle}`}>
+                <Choix
+                  key={n.cle}
+                  actif={nature === n.cle}
+                  testid={`nature-${n.cle}`}
+                  onClick={() => {
+                    setNature(n.cle);
+                    if (n.cle === "roleplay") {
+                      setLead(null);
+                      setHorsCrm(false);
+                    }
+                  }}
+                >
                   <p className="font-semibold">
                     {n.emoji} {n.nom}
                   </p>
@@ -376,7 +387,7 @@ export default function NouvelAppel() {
                             <li key={l.id}>
                               <button type="button" className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-muted/60" onClick={() => setLead(l)}>
                                 <span>{l.nom}</span>
-                                {l.statut && <span className="text-xs text-muted-foreground">{l.statut}</span>}
+                                {l.statut && <span className="text-xs text-muted-foreground">{l.statut.split("_").join(" ")}</span>}
                               </button>
                             </li>
                           ))}
@@ -407,7 +418,7 @@ export default function NouvelAppel() {
         <div className="space-y-5 rounded-xl border border-border bg-card p-5">
           <p className="text-sm text-muted-foreground">
             {nomNature(nature)} · {typeAppel ? nomType(typeAppel) : ""}
-            {lead ? ` · ${lead.nom}` : horsCrm ? " · prospect hors CRM" : ""}
+            {nature !== "vrai" ? "" : lead ? ` · ${lead.nom}` : horsCrm ? " · prospect hors CRM" : ""}
           </p>
 
           {recupere === "en_cours" && (

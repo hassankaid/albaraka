@@ -45,7 +45,9 @@ export default function MesAppels() {
   const { appels, reglages } = data;
   const compteur = compteurRoleplays(appels);
   const restants = envoisRestants(data);
-  const bloque = !essai && restants === 0;
+  // quota atteint : on le dit toujours ; seul le mode essai laisse quand même envoyer
+  const plein = restants === 0;
+  const bloque = plein && !essai;
   const minSetting = Math.round(reglages.duree_min_setting_s / 60);
   const minClosing = Math.round(reglages.duree_min_closing_s / 60);
 
@@ -91,7 +93,7 @@ export default function MesAppels() {
           </Button>
           {restants != null && (
             <p className="mt-1.5 text-xs text-muted-foreground" data-testid="quota">
-              {bloque
+              {plein
                 ? `Tu as envoyé tes ${reglages.quota_semaine} appels des 7 derniers jours.`
                 : `Encore ${restants} appel${restants > 1 ? "s" : ""} cette semaine (${reglages.quota_semaine} par semaine).`}
             </p>

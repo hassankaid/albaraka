@@ -96,7 +96,7 @@ export default function MonAppel() {
                 <Star className="h-5 w-5 text-amber-500" /> {a.coach || "Ton coach"} propose ton appel comme exemple
               </p>
               <p className="text-sm text-foreground/85">
-                Il aimerait le partager dans la bibliothèque des meilleurs appels : les autres élèves pourraient l'écouter, lire sa transcription et le retour que tu as
+                Ton coach aimerait le partager dans la bibliothèque des meilleurs appels : les autres élèves pourraient l'écouter, lire sa transcription et le retour que tu as
                 reçu. Sans ton accord, rien n'est partagé. Tu pourras changer d'avis plus tard.
               </p>
               <div className="flex flex-wrap gap-2">
