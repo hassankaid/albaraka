@@ -84,29 +84,57 @@ def etape(nom):
 
 
 class ServiceIA(ValueError):
-    """L'IA refuse les appels (crédit épuisé, clé refusée) : inutile de réessayer."""
+    """L'IA refuse les appels (crédit épuisé, clé refusée) : inutile d'insister.
+    `detail` garde la réponse exacte d'OpenRouter : elle part au CEO, jamais à l'élève."""
 
-    def __init__(self):
+    def __init__(self, detail=""):
         super().__init__("Le service d'intelligence artificielle ne répond plus. L'équipe est prévenue : "
                          "relance l'analyse un peu plus tard.")
+        self.detail = detail
+
+
+def raison_refus(e):
+    """Le message d'erreur d'OpenRouter (ex. « Insufficient credits »), sans rien d'autre."""
+    try:
+        brut = e.read().decode("utf-8", "replace")
+    except Exception:
+        return ""
+    try:
+        err = json.loads(brut).get("error") or {}
+        return str(err.get("message") or brut)[:300]
+    except Exception:
+        return brut[:300]
+
+
+REFUS_PASSAGER_PAUSE_S = 60  # 401/403 : OpenRouter refuse parfois quelques minutes, on retente
 
 
 def openrouter(chemin, corps, prive=SANS_COLLECTE, essais=3, delai=300):
-    for k in range(essais):
+    echecs = refus = 0
+    while True:
         try:
             return json.loads(_http("https://openrouter.ai/api/v1" + chemin, {**corps, "provider": prive},
                                     entetes={"Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}",
                                              "Content-Type": "application/json"}, delai=delai))
         except urllib.error.HTTPError as e:
+            raison = raison_refus(e)
+            print(f"OpenRouter {e.code} sur {chemin} ({corps.get('model')}) : {raison}", flush=True)
             if e.code in (401, 402, 403):
-                raise ServiceIA() from e
-            if k == essais - 1:
+                # 402 = crédit épuisé : inutile d'attendre. 401/403 : deux nouvelles tentatives espacées.
+                if e.code == 402 or refus >= 2:
+                    raise ServiceIA(f"OpenRouter {e.code} ({corps.get('model')}) : {raison}") from e
+                refus += 1
+                time.sleep(REFUS_PASSAGER_PAUSE_S)
+                continue
+            echecs += 1
+            if echecs >= essais:
                 raise
-            time.sleep(3 * (k + 1))
+            time.sleep(3 * echecs)
         except Exception:
-            if k == essais - 1:
+            echecs += 1
+            if echecs >= essais:
                 raise
-            time.sleep(3 * (k + 1))
+            time.sleep(3 * echecs)
 
 
 def noter_cout(modele, reponses, quoi):
@@ -890,7 +918,8 @@ if __name__ == "__main__":
         traceback.print_exc()
         message = str(e) if isinstance(e, (ValueError, ServiceIA)) else "L'analyse a échoué. Relance-la, ou préviens l'équipe si ça recommence."
         try:
-            rpc("appel_job_erreur", p_id=APPEL, p_jeton=JETON, p_message=message)
+            rpc("appel_job_erreur", p_id=APPEL, p_jeton=JETON, p_message=message,
+                p_detail=e.detail if isinstance(e, ServiceIA) else None)
         except Exception:
             traceback.print_exc()
     finally:
