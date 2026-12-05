@@ -148,6 +148,7 @@ def raison_refus(e):
         return brut[:300]
 
 
+REFUS_PASSAGER_MAX = 4
 REFUS_PASSAGER_PAUSE_S = 60  # 401/403 : OpenRouter refuse parfois quelques minutes (05/12/2026), on retente
 
 
@@ -162,9 +163,12 @@ def openrouter(chemin, corps, essais=3):
             raison = raison_refus(e)
             print(f"OpenRouter {e.code} sur {chemin} ({corps.get('model')}) : {raison}", flush=True)
             # 402 : crédit épuisé, arrêt immédiat ; 401 / 403 : clé refusée (panne du 19/10/2026) ou
-            # refus passager (05/12/2026) : deux nouvelles tentatives espacées d'une minute.
+            # refus passager (05/12/2026) : jusqu'à quatre nouvelles tentatives espacées d'une minute.
             if e.code in (401, 402, 403):
-                if e.code == 402 or refus >= 2:
+                # 402 « in-flight » : crédit bas et d'autres demandes en cours (05/12/2026, 18 h) ;
+                # OpenRouter dit lui-même de réessayer quand elles seront terminées.
+                passager = e.code != 402 or "in-flight" in raison.lower()
+                if not passager or refus >= REFUS_PASSAGER_MAX:
                     raise ServiceIA("credit" if e.code == 402 else "cle",
                                     f"OpenRouter {e.code} ({corps.get('model')}) : {raison}") from e
                 refus += 1
