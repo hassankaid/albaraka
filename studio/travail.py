@@ -123,33 +123,62 @@ def deposer(url, chemin, type_mime):
 
 
 class ServiceIA(ValueError):
-    """L'IA refuse les appels (crédit épuisé, clé refusée) : inutile de réessayer. Le message
-    est montré tel quel à l'élève ; `panne` est déclarée à la base, qui alerte l'équipe."""
+    """L'IA refuse les appels (crédit épuisé, clé refusée) : inutile d'insister. Le message
+    est montré tel quel à l'élève ; `panne` est déclarée à la base, qui alerte l'équipe, avec
+    `detail`, la réponse exacte d'OpenRouter (pour le CEO seulement)."""
 
-    def __init__(self, panne):
+    def __init__(self, panne, detail=""):
         super().__init__("Le Studio est momentanément indisponible : le service d'intelligence artificielle "
                          "ne répond plus. L'équipe est prévenue et s'en occupe. Relance ton montage un peu plus "
                          "tard : ta vidéo ne sera pas recomptée.")
         self.panne = panne
+        self.detail = detail
+
+
+def raison_refus(e):
+    """Le message d'erreur d'OpenRouter (ex. « Insufficient credits »), sans rien d'autre."""
+    try:
+        brut = e.read().decode("utf-8", "replace")
+    except Exception:
+        return ""
+    try:
+        err = json.loads(brut).get("error") or {}
+        return str(err.get("message") or brut)[:300]
+    except Exception:
+        return brut[:300]
+
+
+REFUS_PASSAGER_PAUSE_S = 60  # 401/403 : OpenRouter refuse parfois quelques minutes (05/12/2026), on retente
 
 
 def openrouter(chemin, corps, essais=3):
-    for k in range(essais):
+    echecs = refus = 0
+    while True:
         try:
             return json.loads(_http("https://openrouter.ai/api/v1" + chemin, {**corps, "provider": PRIVE},
                                     entetes={"Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}",
                                              "Content-Type": "application/json"}, delai=300))
         except urllib.error.HTTPError as e:
-            # 402 : crédit épuisé ; 401 / 403 : clé refusée (panne du 19/10/2026)
+            raison = raison_refus(e)
+            print(f"OpenRouter {e.code} sur {chemin} ({corps.get('model')}) : {raison}", flush=True)
+            # 402 : crédit épuisé, arrêt immédiat ; 401 / 403 : clé refusée (panne du 19/10/2026) ou
+            # refus passager (05/12/2026) : deux nouvelles tentatives espacées d'une minute.
             if e.code in (401, 402, 403):
-                raise ServiceIA("credit" if e.code == 402 else "cle") from e
-            if k == essais - 1:
+                if e.code == 402 or refus >= 2:
+                    raise ServiceIA("credit" if e.code == 402 else "cle",
+                                    f"OpenRouter {e.code} ({corps.get('model')}) : {raison}") from e
+                refus += 1
+                time.sleep(REFUS_PASSAGER_PAUSE_S)
+                continue
+            echecs += 1
+            if echecs >= essais:
                 raise
-            time.sleep(2 * (k + 1))
+            time.sleep(2 * echecs)
         except Exception:
-            if k == essais - 1:
+            echecs += 1
+            if echecs >= essais:
                 raise
-            time.sleep(2 * (k + 1))
+            time.sleep(2 * echecs)
 
 
 COUT_DECLARE = [0.0]  # ce qui a déjà été déclaré à la base pendant ce passage
@@ -165,14 +194,14 @@ def credit_restant():
         return None
 
 
-def declarer_cout(panne=None):
+def declarer_cout(panne=None, detail=None):
     """Déclare à la base ce que ce passage a coûté depuis la dernière déclaration, et le crédit
     restant (studio_job_cout, migration 20261019200000) : coût réel par montage et alerte
     « crédit bas » à l'équipe. Jamais bloquant."""
     try:
         total = sum(COUT.values())
         rpc("studio_job_cout", p_id=MONTAGE, p_jeton=JETON, p_cout=round(total - COUT_DECLARE[0], 5),
-            p_credit=credit_restant(), p_panne=panne)
+            p_credit=credit_restant(), p_panne=panne, **({"p_detail": detail} if detail else {}))
         COUT_DECLARE[0] = total
     except Exception:
         traceback.print_exc()
@@ -1346,7 +1375,7 @@ if __name__ == "__main__":
     except Exception as e:
         traceback.print_exc()
         message = str(e) if isinstance(e, ValueError) else f"Erreur pendant le montage ({type(e).__name__}: {str(e)[:300]})"
-        declarer_cout(getattr(e, "panne", None))
+        declarer_cout(getattr(e, "panne", None), getattr(e, "detail", None))
         try:
             rpc("studio_job_erreur", p_id=MONTAGE, p_jeton=JETON, p_message=message)
         except Exception:
