@@ -17,6 +17,7 @@ import { formatDateTime, formatDateOnly } from "@/lib/formatDate";
 import { QUIZ_QUESTIONS } from "@/lib/leadScoring";
 import { BlocPriorite, type ScoringAffiche } from "@/components/leads/BlocPriorite";
 import { BadgeHorsZone } from "@/components/leads/HorsZone";
+import { ReponsesPostConf } from "@/components/leads/ReponsesPostConf";
 
 type ScoringResponse = ScoringAffiche & { id: string };
 
@@ -324,6 +325,14 @@ export default function ContactSheet({
             </Dialog>
 
             <div className="border-b border-border" />
+
+            {/* Réponses au formulaire de réservation (post-conférence), comme dans la fenêtre du call :
+                demandé par Sidali le 06/12/2026, le petit œil de « Mes calls » ouvre cette fiche. */}
+            {(contact.email || contact.phone_normalized) && (
+              <div className="pt-4 empty:hidden" data-testid="fiche-contact-postconf">
+                <ReponsesPostConf email={contact.email} telephone={contact.phone_normalized} />
+              </div>
+            )}
 
             {/* ── Diagnostic Quiz (Lead Scoring) ───────────────────────
                   Priorité A-D et score /100 : CEO et setters (refonte du 28/10/2026).
