@@ -8,9 +8,10 @@
 // rdv_funnel_leads reste fermée aux lectures directes.
 
 import { useQuery } from "@tanstack/react-query";
-import { ClipboardList } from "lucide-react";
+import { ClipboardList, PhoneCall } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { LIBELLES_FICHE, etapeEnClair } from "@/pages/public/rdv/formulaireV2";
+import { HistoriqueRappel, type EntreeRappel } from "@/components/leads/RappelsPostConf";
 
 export type FichePostConf = {
   version?: 1 | 2;
@@ -25,6 +26,8 @@ export type FichePostConf = {
     q1?: string; q2?: { choix: string[]; autre?: string | null }; q3?: string; q4?: string; q5?: string;
     q6?: { depart: number; mensuel: number }; q7?: boolean;
   };
+  /** Rappels « À rappeler aujourd'hui » de ce formulaire (06/12/2026). */
+  historique?: EntreeRappel[];
 };
 
 const euros = (n?: number) => (typeof n === "number" ? `${n.toLocaleString("fr-FR")} €` : "—");
@@ -43,7 +46,20 @@ export function ReponsesPostConf({ email, telephone }: { email?: string | null; 
     },
   });
   if (!data) return null;
-  return <EncadreReponses fiche={data} />;
+  return (
+    <div className="space-y-2">
+      <EncadreReponses fiche={data} />
+      {!!data.historique?.length && (
+        <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2" data-testid="rappels-postconf">
+          <div className="flex items-center gap-2">
+            <PhoneCall className="h-4 w-4 text-sky-300" />
+            <h4 className="text-sm font-semibold text-foreground">Rappels après le formulaire</h4>
+          </div>
+          <HistoriqueRappel historique={data.historique} />
+        </div>
+      )}
+    </div>
+  );
 }
 
 // Formulaire v1 (jusqu'au 29/11/2026) : 5 questions oui/non, aucun montant.

@@ -327,7 +327,7 @@ export default function Calls() {
 
       {/* Table */}
       {tab === "a_rappeler" ? (
-        <ARappelerAujourdhui voirCloser={isCeo} />
+        <ARappelerAujourdhui voirCloser={isCeo} onOuvrirContact={(id) => setContactSheetId(id)} />
       ) : tab === "mes_follow_up" ? (
         <MesFollowUps
           calls={mesFollowUpCalls}

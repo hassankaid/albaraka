@@ -594,6 +594,20 @@ function LeadActivityEvent({ data, userTz }: { data: any; userTz: string }) {
     );
   }
 
+  // « À rappeler aujourd'hui » (formulaire post-conférence) : attribution au closer, puis ses comptes rendus (06/12/2026)
+  if (data.action === "a_rappeler_aujourdhui" || data.action === "rappel_postconf") {
+    const [titre, ...reste] = String(data.note || "Rappel post-conférence").split(" — ");
+    return (
+      <div className="flex items-start gap-2">
+        <PhoneCall className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
+        <div>
+          <p className="text-sm text-foreground">{titre}</p>
+          {reste.length > 0 && <p className="text-xs text-muted-foreground italic mt-1">« {reste.join(" — ")} »</p>}
+        </div>
+      </div>
+    );
+  }
+
   // Formulaire de rendez-vous : la personne a demandé à être rappelée (22/11/2026)
   if (data.action === "rappel_demande") {
     const passe = data.new_value && data.new_value !== data.old_value;

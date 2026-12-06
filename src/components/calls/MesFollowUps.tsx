@@ -22,6 +22,8 @@ interface Suivi {
   closer_id: string;
   le: string;
   note: string | null;
+  nom: string | null;
+  telephone: string | null;
 }
 
 export interface LigneFollowUp {
@@ -61,18 +63,33 @@ export default function MesFollowUps({
     const db = supabase as any;
     const [{ data: dc }, { data: sv }] = await Promise.all([
       db.from("calls").select("id, follow_up_le").eq("status", "follow_up"),
-      db.from("suivis_closer").select("id, lead_id, contact_id, closer_id, le, note").eq("statut", "ouvert"),
+      db.from("suivis_closer").select("id, lead_id, contact_id, closer_id, le, note, nom, telephone").eq("statut", "ouvert"),
     ]);
     setDatesCalls(new Map(((dc || []) as { id: string; follow_up_le: string | null }[]).map((x) => [x.id, x.follow_up_le])));
     const liste = (sv || []) as Suivi[];
     setSuivis(liste);
+    // Noms : le lead (s'il est lisible), sinon le contact — un closer ne lit pas le lead
+    // d'une setter, mais lit les contacts (06/12/2026).
     const leadIds = liste.map((s) => s.lead_id).filter(Boolean) as string[];
-    if (leadIds.length) {
-      const { data: ls } = await db.from("leads_enriched").select("id, contact_id, raw_full_name, contact_full_name, raw_phone, contact_phone").in("id", leadIds);
-      setNoms(new Map(((ls || []) as any[]).map((l) => [l.id, {
-        nom: l.contact_full_name || l.raw_full_name || "Lead", tel: l.contact_phone || l.raw_phone || null, contactId: l.contact_id,
-      }])));
+    const contactIds = liste.map((s) => s.contact_id).filter(Boolean) as string[];
+    const [{ data: ls }, { data: cs }] = await Promise.all([
+      leadIds.length
+        ? db.from("leads_enriched").select("id, contact_id, raw_full_name, contact_full_name, raw_phone, contact_phone").in("id", leadIds)
+        : Promise.resolve({ data: [] }),
+      contactIds.length
+        ? db.from("contacts").select("id, full_name, phone_normalized").in("id", contactIds)
+        : Promise.resolve({ data: [] }),
+    ]);
+    const parContact = new Map(((cs || []) as any[]).map((c) => [c.id, c]));
+    const m = new Map<string, { nom: string; tel: string | null; contactId: string | null }>();
+    for (const l of (ls || []) as any[]) {
+      m.set(l.id, { nom: l.contact_full_name || l.raw_full_name || "Lead", tel: l.contact_phone || l.raw_phone || null, contactId: l.contact_id });
     }
+    for (const s of liste) {
+      const c = s.contact_id ? parContact.get(s.contact_id) : null;
+      if (s.lead_id && !m.has(s.lead_id) && c) m.set(s.lead_id, { nom: c.full_name || "Lead", tel: c.phone_normalized || null, contactId: c.id });
+    }
+    setNoms(m);
     setChargement(false);
   }, []);
 
@@ -87,7 +104,7 @@ export default function MesFollowUps({
     ...suivis.map((s): LigneFollowUp => {
       const n = s.lead_id ? noms.get(s.lead_id) : undefined;
       return {
-        cle: `suivi-${s.id}`, type: "suivi", nom: n?.nom || "Lead", telephone: n?.tel || null, le: s.le,
+        cle: `suivi-${s.id}`, type: "suivi", nom: n?.nom || s.nom || "Lead", telephone: n?.tel || s.telephone || null, le: s.le,
         note: s.note, contactId: s.contact_id || n?.contactId || null, suiviId: s.id,
       };
     }),
