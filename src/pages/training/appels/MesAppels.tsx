@@ -8,6 +8,7 @@ import { ArrowLeft, Clock, Loader2, MessageSquareText, Mic, Plus, Star, Trash2 }
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
+import { EncadreEntrainement } from "@/components/appels/EncadreEntrainement";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
 import { supprimerMonAppel, useMesAppels } from "@/hooks/useMesAppels";
@@ -100,6 +101,8 @@ export default function MesAppels() {
           )}
         </div>
       </div>
+
+      <EncadreEntrainement quota={reglages.quota_semaine} />
 
       {!data.acces && (
         <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">

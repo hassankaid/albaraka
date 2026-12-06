@@ -34,6 +34,7 @@ import {
   useMonAppel,
   type LeadEleve,
 } from "@/hooks/useMesAppels";
+import { EncadreEntrainement } from "@/components/appels/EncadreEntrainement";
 import { EnregistreurAppel } from "@/components/appels/EnregistreurAppel";
 import { SalleVisio } from "@/components/appels/SalleVisio";
 import { nouveauCodeSalle } from "@/hooks/useSalleVisio";
@@ -176,9 +177,10 @@ export default function NouvelAppel() {
   const ouverts = mes?.reglages.types_ouverts ?? [];
   const restants = mes ? envoisRestants(mes) : null;
   const quotaAtteint = !modeEssai() && restants === 0 && !brouillonId;
-  const leadOk = nature !== "vrai" || !!lead || horsCrm;
-  const appelComplet = !!nature && !!role && !!typeAppel && leadOk;
-  const autoAnalyseOk = bien.trim().length >= 10 && bloque.trim().length >= 10 && (nature !== "vrai" || !!resultat);
+  // le lead est facultatif pour un vrai appel (retour de Sidali du 06/12)
+  const appelComplet = !!nature && !!role && !!typeAppel;
+  // vrai appel : le résultat, et l'accord du prospect pour l'enregistrement
+  const autoAnalyseOk = bien.trim().length >= 10 && bloque.trim().length >= 10 && (nature !== "vrai" || (!!resultat && informe));
 
   function choisirFichier(f: File | undefined) {
     setErreurFichier(null);
@@ -303,6 +305,8 @@ export default function NouvelAppel() {
         </p>
       )}
 
+      {etape === "appel" && <EncadreEntrainement quota={mes?.reglages.quota_semaine ?? null} />}
+
       {/* ─────────────── 1. l'appel ─────────────── */}
       {etape === "appel" && (
         <div className="space-y-6 rounded-xl border border-border bg-card p-5">
@@ -365,7 +369,7 @@ export default function NouvelAppel() {
           )}
 
           {nature === "vrai" && (
-            <Question n={4} titre="Le lead concerné">
+            <Question n={4} titre="Le lead concerné (facultatif)">
               {lead ? (
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-primary bg-primary/10 px-4 py-3 text-sm">
                   <span className="font-semibold">{lead.nom}</span>
@@ -403,6 +407,12 @@ export default function NouvelAppel() {
                 </div>
               )}
             </Question>
+          )}
+
+          {nature === "vrai" && (
+            <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-sm" data-testid="rappel-accord-prospect">
+              Au début de l'appel, préviens ton prospect qu'il est enregistré et demande-lui son accord. Sans son accord, tu ne pourras pas l'envoyer à ton coach.
+            </p>
           )}
 
           <div className="flex justify-end">
@@ -629,7 +639,9 @@ export default function NouvelAppel() {
               </div>
               <label className="flex cursor-pointer items-start gap-2 text-sm">
                 <Checkbox checked={informe} onCheckedChange={(v) => setInforme(v === true)} className="mt-0.5" data-testid="prospect-informe" />
-                <span>J'ai prévenu mon prospect que l'appel était enregistré.</span>
+                <span>
+                  J'ai prévenu mon prospect que l'appel est enregistré et il a donné son accord. <span className="text-red-500">*</span>
+                </span>
               </label>
             </>
           )}
@@ -668,7 +680,11 @@ export default function NouvelAppel() {
               Envoyer à mon coach
             </Button>
           </div>
-          {!autoAnalyseOk && <p className="text-right text-xs text-muted-foreground">Réponds aux deux questions pour pouvoir envoyer ton appel.</p>}
+          {!autoAnalyseOk && (
+            <p className="text-right text-xs text-muted-foreground">
+              {nature === "vrai" ? "Réponds aux deux questions, indique le résultat et confirme l'accord de ton prospect pour pouvoir envoyer ton appel." : "Réponds aux deux questions pour pouvoir envoyer ton appel."}
+            </p>
+          )}
         </div>
       )}
 

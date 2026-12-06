@@ -6,7 +6,8 @@
 //  - l'export « analyse de l'IA / version du coach », pour améliorer l'outil.
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { AlertTriangle, ArrowLeft, Download, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
@@ -176,6 +178,16 @@ export default function ReglagesAppels() {
   const { data: enBase } = useReglagesAppels();
   const { data: appels } = useAppels();
   const { data: versions, isLoading: chargementGrilles } = useVersionsGrilles(admin);
+  // les coachs qui peuvent recevoir les appels des élèves
+  const { data: coachs } = useQuery({
+    queryKey: ["appels-coachs"],
+    enabled: admin,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("profiles").select("id, full_name, role").eq("is_coach", true).eq("is_active", true).order("full_name");
+      if (error) throw error;
+      return (data ?? []) as { id: string; full_name: string | null; role: string }[];
+    },
+  });
   const [r, setR] = useState<Reglages>(REGLAGES_PAR_DEFAUT);
   const [envoi, setEnvoi] = useState(false);
   const [edition, setEdition] = useState<{ depart: Referentiel; brouillon: boolean } | null>(null);
@@ -282,6 +294,45 @@ export default function ReglagesAppels() {
         )}
       </Bloc>
 
+      <Bloc titre="Qui traite les appels des élèves" aide="Toi, tu vois toujours tous les appels.">
+        <label className="block max-w-sm space-y-1 text-sm">
+          <span className="font-semibold">Coach responsable</span>
+          <Select value={r.coach_responsable ?? ""} onValueChange={(v) => setR({ ...r, coach_responsable: v || null })}>
+            <SelectTrigger className="h-9" data-testid="coach-responsable">
+              <SelectValue placeholder="Choisir un coach" />
+            </SelectTrigger>
+            <SelectContent>
+              {(coachs ?? [])
+                .filter((c) => c.role !== "ceo")
+                .map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.full_name ?? "Coach"}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+          <span className="block text-xs text-muted-foreground">Il reçoit les nouveaux appels et les relances quand la file n'est pas partagée.</span>
+        </label>
+
+        <label className="flex items-start gap-3 text-sm">
+          <Switch checked={r.file_partagee} onCheckedChange={(v) => setR({ ...r, file_partagee: v })} className="mt-0.5" data-testid="file-partagee" />
+          <span>
+            <span className="font-semibold">File partagée entre les coachs</span>
+            <span className="block text-xs text-muted-foreground">
+              {r.file_partagee
+                ? "Activée : tous les coachs voient les appels des élèves et sont prévenus à chaque nouvel appel."
+                : "Désactivée : seul le coach responsable voit les appels des élèves et en est prévenu. Les autres coachs gardent ceux qu'ils ont déjà pris en main."}
+            </span>
+          </span>
+        </label>
+
+        <div className="flex justify-end">
+          <Button onClick={enregistrer} disabled={!modifie || envoi} data-testid="enregistrer-file">
+            {envoi && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Enregistrer
+          </Button>
+        </div>
+      </Bloc>
+
       <Bloc titre="Les règles" aide="Elles s'appliquent tout de suite, à tous les élèves.">
         <div className="grid gap-5 sm:grid-cols-2">
           <Nombre
@@ -338,7 +389,9 @@ export default function ReglagesAppels() {
           <span>
             <span className="font-semibold">Autoriser les vrais appels dans la bibliothèque</span>
             <span className="block text-xs text-muted-foreground">
-              Désactivé : seuls les roleplays peuvent être partagés. Un vrai appel contient la voix et la situation d'un prospect, qui n'a pas donné son accord.
+              {r.biblio_vrais_appels
+                ? "Activé : un vrai appel peut être proposé si l'élève a confirmé que son prospect a accepté l'enregistrement. L'élève donne ensuite son propre accord."
+                : "Désactivé : seuls les roleplays peuvent être partagés."}
             </span>
           </span>
         </label>

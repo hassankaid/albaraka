@@ -10,7 +10,9 @@ export function BibliothequeCoach({ a, prenomEleve, vraisAppelsAcceptes, onChang
   const [action, setAction] = useState(false);
   if (!a.envoye_le) return null;
   const eleve = prenomEleve || "l'élève";
-  const interdit = a.nature === "vrai" && !vraisAppelsAcceptes;
+  // un vrai appel entre dans la bibliothèque seulement si les vrais appels y sont autorisés
+  // et si l'élève a confirmé l'accord de son prospect pour l'enregistrement
+  const interdit = a.nature === "vrai" && (!vraisAppelsAcceptes || !a.prospect_informe);
 
   async function agir(f: () => Promise<void>, succes: string) {
     setAction(true);
@@ -39,7 +41,9 @@ export function BibliothequeCoach({ a, prenomEleve, vraisAppelsAcceptes, onChang
                 : a.biblio_statut === "refuse"
                   ? `${eleve} n'a pas souhaité partager cet appel.`
                   : interdit
-                    ? "Seuls les roleplays peuvent être proposés : un vrai appel contient la voix et la situation d'un prospect."
+                    ? vraisAppelsAcceptes
+                      ? "Ce vrai appel ne peut pas être proposé : l'élève n'a pas confirmé l'accord de son prospect pour l'enregistrement."
+                      : "Seuls les roleplays peuvent être proposés : un vrai appel contient la voix et la situation d'un prospect."
                     : `Cet appel est un bon exemple ? Propose-le : ${eleve} recevra une demande d'accord.`}
           </p>
         </div>

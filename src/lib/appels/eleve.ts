@@ -20,6 +20,10 @@ export interface ReglagesAppels {
   formations_acces: string[];
   /** les vrais appels peuvent-ils entrer dans la bibliothèque (ils contiennent la voix d'un prospect) */
   biblio_vrais_appels: boolean;
+  /** tous les coachs voient les appels des élèves ; sinon, seul le coach responsable (et l'administrateur) */
+  file_partagee: boolean;
+  /** le coach qui reçoit les appels des élèves quand la file n'est pas partagée */
+  coach_responsable: string | null;
 }
 
 export const REGLAGES_PAR_DEFAUT: ReglagesAppels = {
@@ -32,7 +36,9 @@ export const REGLAGES_PAR_DEFAUT: ReglagesAppels = {
   conservation_jours: 180,
   types_ouverts: ["setting_ads"],
   formations_acces: ["parcours-setter-closer"],
-  biblio_vrais_appels: false,
+  biblio_vrais_appels: true,
+  file_partagee: false,
+  coach_responsable: null,
 };
 
 /** Un appel tel que l'élève le voit (mes_appels / mon_appel) : jamais l'analyse de l'IA ni la note. */
