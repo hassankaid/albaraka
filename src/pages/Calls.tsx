@@ -14,13 +14,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   Phone, RefreshCw, Search, Calendar, Clock, CheckCircle2, Pencil, Eye, Info,
-  ChevronLeft, ChevronRight, Inbox, Copy,
+  ChevronLeft, ChevronRight, Inbox, Copy, Plus,
 } from "lucide-react";
 import { isToday, isAfter, isBefore, startOfWeek, endOfWeek, differenceInMinutes } from "date-fns";
 import { formatDateTime } from "@/lib/formatDate";
 import { callsDeplaces } from "@/lib/callsDeplaces";
 import ProcessCallModal, { CALL_STATUS_COLORS, CALL_STATUS_LABELS } from "@/components/calls/ProcessCallModal";
 import ContactSheet from "@/components/ContactSheet";
+import AjouterCallManuel from "@/components/calls/AjouterCallManuel";
+import { estAjouteALaMain } from "@/lib/callManuel";
 
 type CallEnriched = Tables<"calls_enriched">;
 
@@ -103,6 +105,8 @@ export default function Calls() {
 
   const [processCall, setProcessCall] = useState<CallEnriched | null>(null);
   const [contactSheetId, setContactSheetId] = useState<string | null>(null);
+  // Ajout manuel d'un call (07/12/2026)
+  const [ajoutOuvert, setAjoutOuvert] = useState(false);
 
   const fetchCalls = useCallback(async () => {
     // Toutes les lignes, pas seulement les 1000 premières (limite du serveur) :
@@ -135,6 +139,15 @@ export default function Calls() {
   const weekStart = startOfWeek(now, { weekStartsOn: 1 });
   const weekEnd = endOfWeek(now, { weekStartsOn: 1 });
   const isCeo = profile?.role === "ceo";
+  const peutAjouter = isCeo || profile?.role === "collaborateur";
+
+  // Ouvre un call par son id (doublon signalé à l'ajout manuel)
+  const ouvrirCall = async (id: string) => {
+    const deja = calls.find((c) => c.id === id);
+    if (deja) { setProcessCall(deja); return; }
+    const { data } = await supabase.from("calls_enriched").select("*").eq("id", id).maybeSingle();
+    if (data) setProcessCall(data as CallEnriched);
+  };
 
   // Calls déplacés (affichés « Déplacé » avec le nouveau créneau ; « annule » en base)
   const deplaces = useMemo(() => callsDeplaces(calls), [calls]);
@@ -249,9 +262,16 @@ export default function Calls() {
             <span className="text-xs text-muted-foreground">closés</span>
           </div>
         </div>
-        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={handleRefresh} disabled={refreshing} title="Actualiser">
-          <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
-        </Button>
+        <div className="flex items-center gap-2">
+          {peutAjouter && (
+            <Button size="sm" className="h-8" onClick={() => setAjoutOuvert(true)}>
+              <Plus className="h-4 w-4 mr-1.5" />Ajouter un call
+            </Button>
+          )}
+          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={handleRefresh} disabled={refreshing} title="Actualiser">
+            <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
+          </Button>
+        </div>
       </div>
 
       {nbARappeler > 0 && tab !== "a_rappeler" && (
@@ -399,11 +419,18 @@ export default function Calls() {
                     </TableCell>
                     {/* Type */}
                     <TableCell>
-                      {call.event_type && (
-                        <Badge variant="outline" className={`text-[10px] leading-tight ${TYPE_COLORS[call.event_type] || ""}`}>
-                          {call.event_type_label || call.event_type}
-                        </Badge>
-                      )}
+                      <div className="flex flex-col items-start gap-0.5">
+                        {call.event_type && (
+                          <Badge variant="outline" className={`text-[10px] leading-tight ${TYPE_COLORS[call.event_type] || ""}`}>
+                            {call.event_type_label || call.event_type}
+                          </Badge>
+                        )}
+                        {estAjouteALaMain(call.calendly_event_id) && (
+                          <Badge variant="outline" className="text-[10px] leading-tight border-cyan-500/40 bg-cyan-500/10 text-cyan-300">
+                            Ajouté à la main
+                          </Badge>
+                        )}
+                      </div>
                     </TableCell>
                     {/* Date */}
                     <TableCell>
@@ -500,6 +527,12 @@ export default function Calls() {
         onClose={() => setProcessCall(null)}
         onSuccess={fetchCalls}
         onOpenContact={(id) => setContactSheetId(id)}
+      />
+      <AjouterCallManuel
+        open={ajoutOuvert}
+        onClose={() => setAjoutOuvert(false)}
+        onCree={fetchCalls}
+        onOuvrirCall={ouvrirCall}
       />
       <ContactSheet
         contactId={contactSheetId}

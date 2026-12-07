@@ -62,7 +62,7 @@ export const CALL_STATUS_LABELS: Record<string, string> = {
   effectue: "Effectué",
 };
 
-const STATUS_LIST = [
+export const STATUS_LIST = [
   { value: "no_show", label: "No show" },
   { value: "pas_interesse", label: "Pas intéressé" },
   { value: "disqualifie", label: "Disqualifié" },

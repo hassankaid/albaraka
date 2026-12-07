@@ -195,6 +195,11 @@ export async function candidats(db: SupabaseClient, ev: Evenement, hotes: Hote[]
     comptes.set(id, (comptes.get(id) ?? 0) + 1);
   };
   for (const r of rdv ?? []) noter(r.hote_id as string, r.created_at as string);
-  for (const c of calls ?? []) if (!String(c.calendly_event_id ?? "").startsWith("agenda:")) noter(c.assigned_to as string, c.created_at as string);
+  // « agenda: » : déjà compté via agenda_rdv. « manuel: » (07/12/2026) : call ajouté à la main par
+  // l'équipe, hors prise de RDV : il ne doit pas réduire la part du closer dans la répartition.
+  for (const c of calls ?? []) {
+    const ref = String(c.calendly_event_id ?? "");
+    if (!ref.startsWith("agenda:") && !ref.startsWith("manuel:")) noter(c.assigned_to as string, c.created_at as string);
+  }
   return hotes.map((h) => ({ id: h.hote_id, priorite: h.priorite, dernierRdv: derniers.get(h.hote_id) ?? null, compte: comptes.get(h.hote_id) ?? 0 }));
 }

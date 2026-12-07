@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import PubOrigine from "@/components/PubOrigine";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Card, CardContent } from "@/components/ui/card";
-import { RefreshCw, UserCheck, MessageSquare, UserPlus, Sparkles, PhoneCall, CalendarClock } from "lucide-react";
+import { RefreshCw, UserCheck, MessageSquare, UserPlus, Sparkles, PhoneCall, CalendarClock, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -767,6 +767,16 @@ function CallActivityEvent({ data, userTz }: { data: any; userTz: string }) {
           {data._resolved_old_name && <> (au lieu de {data._resolved_old_name})</>}
         </p>
         <span className="text-xs text-muted-foreground">par {userName}</span>
+      </div>
+    );
+  }
+
+  // Call ajouté à la main (07/12/2026) : la note dit qui l'a ajouté, sur quel agenda et à qui il est confié.
+  if (data.action === "cree_manuellement") {
+    return (
+      <div className="flex items-center gap-2 flex-wrap">
+        <Pencil className="w-4 h-4 text-cyan-400 shrink-0" />
+        <p className="text-sm text-foreground">{data.note || "Call ajouté à la main"}</p>
       </div>
     );
   }
