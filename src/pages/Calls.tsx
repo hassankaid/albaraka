@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { fetchAllRows } from "@/lib/fetchAllRows";
+import { fetchAllRows, fetchAllQuery } from "@/lib/fetchAllRows";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { Tables } from "@/integrations/supabase/types";
@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   Phone, RefreshCw, Search, Calendar, Clock, CheckCircle2, Pencil, Eye, Info,
-  ChevronLeft, ChevronRight, Inbox, Copy, Plus,
+  ChevronLeft, ChevronRight, Inbox, Copy, Plus, History,
 } from "lucide-react";
 import { isToday, isAfter, isBefore, startOfWeek, endOfWeek, differenceInMinutes } from "date-fns";
 import { formatDateTime } from "@/lib/formatDate";
@@ -23,6 +23,7 @@ import ProcessCallModal, { CALL_STATUS_COLORS, CALL_STATUS_LABELS } from "@/comp
 import ContactSheet from "@/components/ContactSheet";
 import AjouterCallManuel from "@/components/calls/AjouterCallManuel";
 import { estAjouteALaMain } from "@/lib/callManuel";
+import { regrouperParPersonne, resumeHistorique, type GroupeCalls } from "@/lib/callsParPersonne";
 
 type CallEnriched = Tables<"calls_enriched">;
 
@@ -108,12 +109,22 @@ export default function Calls() {
   // Ajout manuel d'un call (07/12/2026)
   const [ajoutOuvert, setAjoutOuvert] = useState(false);
 
+  // Déplacements faits sans nouveau call (moteur de RDV, 07/12/2026) : nombre par call
+  const [deplacementsParCall, setDeplacementsParCall] = useState<Map<string, number>>(new Map());
+
   const fetchCalls = useCallback(async () => {
     // Toutes les lignes, pas seulement les 1000 premières (limite du serveur) :
     // au-delà de 1000 calls, les plus anciens disparaissaient (audit 11/11/2026).
-    const data = await fetchAllRows<CallEnriched>("calls_enriched", "*", {
-      order: { column: "scheduled_at", ascending: false },
-    });
+    const [data, deplacements] = await Promise.all([
+      fetchAllRows<CallEnriched>("calls_enriched", "*", {
+        order: { column: "scheduled_at", ascending: false },
+      }),
+      fetchAllQuery<{ call_id: string }>(() => supabase.from("call_activities").select("id, call_id").eq("action", "deplace"))
+        .catch(() => [] as { call_id: string }[]),
+    ]);
+    const parCall = new Map<string, number>();
+    for (const d of deplacements) parCall.set(d.call_id, (parCall.get(d.call_id) ?? 0) + 1);
+    setDeplacementsParCall(parCall);
     setCalls(data);
     setLoading(false);
   }, []);
@@ -152,12 +163,30 @@ export default function Calls() {
   // Calls déplacés (affichés « Déplacé » avec le nouveau créneau ; « annule » en base)
   const deplaces = useMemo(() => callsDeplaces(calls), [calls]);
 
+  // Une ligne par personne (07/12/2026, demande de Sidali) : son call en cours ; les autres
+  // sont dans son historique. Regroupé AVANT le filtre par closer : la ligne revient au
+  // closer du call en cours (un RDV déplacé vers un collègue quitte la liste de l'ancien).
+  const groupes = useMemo(() => regrouperParPersonne(calls), [calls]);
+  const groupeDe = useMemo(() => {
+    const m = new Map<string, GroupeCalls<CallEnriched>>();
+    for (const g of groupes) if (g.principal.id) m.set(g.principal.id, g);
+    return m;
+  }, [groupes]);
+  const resumeDe = useCallback((call: CallEnriched) => {
+    const g = call.id ? groupeDe.get(call.id) : undefined;
+    if (!g) return null;
+    const dep = g.tous.reduce((n, c) => n + (c.id ? deplacementsParCall.get(c.id) ?? 0 : 0), 0);
+    const anciens = g.tous.filter((c) => c.id && deplaces.has(c.id)).length;
+    return resumeHistorique(g.tous.length, dep, anciens);
+  }, [groupeDe, deplacementsParCall, deplaces]);
+
   // Scoped calls: collaborateurs only see their own
   const scopedCalls = useMemo(() => {
-    if (isCeo) return calls;
+    const lignes = groupes.map((g) => g.principal);
+    if (isCeo) return lignes;
     if (!profile) return [];
-    return calls.filter(c => c.assigned_to === profile.id);
-  }, [calls, profile, isCeo]);
+    return lignes.filter(c => c.assigned_to === profile.id);
+  }, [groupes, profile, isCeo]);
 
   // « Mes follow-up » : les calls en follow-up de la personne (le CEO voit les siens aussi)
   const mesFollowUpCalls = useMemo(
@@ -389,6 +418,22 @@ export default function Calls() {
                     <TableCell>
                       <div className="min-w-0">
                         <p className="font-semibold text-foreground text-sm truncate">{call.contact_full_name || "—"}</p>
+                        {(() => {
+                          // Historique de la personne (07/12/2026) : ses autres RDV sont dans sa fiche
+                          const resume = resumeDe(call);
+                          if (!resume) return null;
+                          return (
+                            <button
+                              type="button"
+                              data-testid="historique-calls"
+                              onClick={() => (call.contact_id ? setContactSheetId(call.contact_id) : setProcessCall(call))}
+                              className="mt-0.5 inline-flex items-center gap-1 rounded border border-violet-500/40 bg-violet-500/10 px-1.5 py-px text-[10px] font-medium text-violet-300 hover:bg-violet-500/20"
+                              title="Voir l'historique de la personne"
+                            >
+                              <History className="h-3 w-3" />{resume}
+                            </button>
+                          );
+                        })()}
                         {call.contact_email && (
                           <p className="text-xs text-muted-foreground truncate">{call.contact_email}</p>
                         )}

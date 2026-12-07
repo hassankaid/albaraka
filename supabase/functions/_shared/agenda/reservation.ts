@@ -18,7 +18,7 @@ import type { EvenementAgenda } from "../agenda_google.ts";
 import { creerCx, modifierCx, supprimerCx, type Connexion } from "./fournisseurs.ts";
 import { suiteEmails } from "./emails.ts";
 import { creerReunion, modifierReunion, supprimerReunion, zoomConfigure } from "../agenda_zoom.ts";
-import { suiteCrm } from "./crm.ts";
+import { suiteCrm, type ParQui } from "./crm.ts";
 
 export type Demande = {
   debut: number;
@@ -127,7 +127,7 @@ export async function decaler(
     await suites(db, "decale", {
       ...r.rdv, contact_id: ancien.contact_id, lead_id: ancien.lead_id, uid_ics: ancien.uid_ics, sequence_ics: ancien.sequence_ics,
       jeton_reservation: ancien.jeton_reservation,
-    }, ev, r.hote, ancien);
+    }, ev, r.hote, ancien, { par });
     return r;
   } catch (e) {
     await db.from("agenda_rdv").update({ statut: "confirme" }).eq("id", ancien.id).eq("statut", "decale").is("decale_vers", null);
@@ -176,7 +176,7 @@ export async function suivreDeplacementExterne(
   await db.from("agenda_rdv").update({ decale_vers: (data as Rdv).id }).eq("id", ancien.id);
   await journal(db, (data as Rdv).id, opts.type ?? "decale_depuis_agenda", { depuis: ancien.id });
   const { data: h } = await db.from("agenda_hotes").select("hote_id, nom_affiche, email_reponse, fuseau, max_par_jour").eq("hote_id", ancien.hote_id).maybeSingle();
-  await suites(db, "decale", data as Rdv, ev, { ...(h as Hote), priorite: 2, horaire_id: null }, ancien, { sansAgenda: !opts.ecrireAgenda });
+  await suites(db, "decale", data as Rdv, ev, { ...(h as Hote), priorite: 2, horaire_id: null }, ancien, { sansAgenda: !opts.ecrireAgenda, par: "agenda" });
   return data as Rdv;
 }
 
@@ -268,14 +268,14 @@ async function hoteDe(db: SupabaseClient, id: string): Promise<Hote | null> {
 
 export async function suites(
   db: SupabaseClient, quoi: Changement, rdv: Rdv, ev: Evenement, hote: Hote, ancien?: Rdv,
-  opts: { sansAgenda?: boolean } = {},
+  opts: { sansAgenda?: boolean; par?: ParQui } = {},
 ) {
   // Décalé vers un autre hôte : l'ancien hôte reçoit une annulation, le nouveau un « nouveau rendez-vous ».
   const ancienHote = quoi === "decale" && ancien && ancien.hote_id !== rdv.hote_id ? await hoteDe(db, ancien.hote_id) : null;
   const toutes: [string, () => Promise<void>][] = [
     ["visio", () => suiteVisio(db, quoi, rdv, ev, ancien)], // d'abord : le lien part dans l'agenda et les e-mails
     ["agenda", () => (opts.sansAgenda ? Promise.resolve() : suiteAgenda(db, quoi, rdv, ev, ancien))],
-    ["crm", () => suiteCrm(db, quoi, rdv, ev, hote, ancien)],
+    ["crm", () => suiteCrm(db, quoi, rdv, ev, hote, ancien, opts.par)],
     ["emails", async () => {
       if (ancienHote) {
         await suiteEmails(db, "annule", { ...ancien!, uid_ics: rdv.uid_ics }, ev, ancienHote, undefined, { seulementHote: true });

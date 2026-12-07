@@ -5,6 +5,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { Tables } from "@/integrations/supabase/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import HistoriqueCallsPersonne from "@/components/calls/HistoriqueCallsPersonne";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -340,29 +341,22 @@ export default function ProcessCallModal({ call, open, onClose, onSuccess, onOpe
         <Separator />
 
         {/* Section 2: Alerts */}
-        {call.contact_id && (otherLeadsCount > 0 || otherCallsCount > 0) && (
+        {call.contact_id && otherLeadsCount > 0 && (
           <>
             <div className="space-y-2">
-              {otherLeadsCount > 0 && (
-                <Alert className="border-yellow-500/30 bg-yellow-500/10">
-                  <AlertTriangle className="h-4 w-4 text-yellow-400" />
-                  <AlertDescription className="text-yellow-300 text-xs">
-                    ⚠️ Ce contact a {otherLeadsCount} lead{otherLeadsCount > 1 ? "s" : ""}
-                  </AlertDescription>
-                </Alert>
-              )}
-              {otherCallsCount > 0 && (
-                <Alert className="border-yellow-500/30 bg-yellow-500/10">
-                  <AlertTriangle className="h-4 w-4 text-yellow-400" />
-                  <AlertDescription className="text-yellow-300 text-xs">
-                    ⚠️ Ce contact a {otherCallsCount} autre{otherCallsCount > 1 ? "s" : ""} call{otherCallsCount > 1 ? "s" : ""}
-                  </AlertDescription>
-                </Alert>
-              )}
+              <Alert className="border-yellow-500/30 bg-yellow-500/10">
+                <AlertTriangle className="h-4 w-4 text-yellow-400" />
+                <AlertDescription className="text-yellow-300 text-xs">
+                  ⚠️ Ce contact a {otherLeadsCount} lead{otherLeadsCount > 1 ? "s" : ""}
+                </AlertDescription>
+              </Alert>
             </div>
             <Separator />
           </>
         )}
+
+        {/* Historique des RDV de la personne (07/12/2026) : remplace « Ce contact a N autres calls » */}
+        {call.contact_id && <HistoriqueCallsPersonne contactId={call.contact_id} callId={call.id} userTz={userTz} separateur />}
 
         {/* Section 3: Status change */}
         <div className="space-y-2">

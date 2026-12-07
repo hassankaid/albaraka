@@ -12,8 +12,11 @@
 //     les déclencheurs de la table calls font le reste (date de conférence,
 //     lead, rapprochement funnel /rdv) ;
 //   - annulation : call « annule » et lead remis « contacte » ;
-//   - déplacement : comme Calendly (annulation de l'ancien call + nouveau call
-//     rattaché par rescheduled_from) ;
+//   - déplacement (07/12/2026, demande de Sidali : une ligne par personne) : le
+//     MÊME call suit le rendez-vous (nouvelle heure, nouveau closer s'il change),
+//     avec une trace « deplace » dans call_activities. Si le call a déjà un
+//     résultat (no-show…), il le garde et un nouveau call s'y rattache
+//     (rescheduled_from) ;
 //   - coaching individuel : coaching_reservations (payé par le jeton du lien de
 //     paiement), jamais de call.
 // ─────────────────────────────────────────────────────────────────────────
@@ -26,6 +29,13 @@ export type RdvCrm = {
   jeton_reservation: string | null; hote_id: string;
 };
 export type Changement = "cree" | "decale" | "annule";
+/** Qui a déplacé le rendez-vous (trace « deplace » du call). */
+export type ParQui = "prospect" | "equipe" | "agenda";
+const PAR_LIBELLE: Record<ParQui, string> = {
+  prospect: "par le prospect",
+  equipe: "par l'équipe",
+  agenda: "depuis l'agenda du closer",
+};
 
 const SITE_VITRINE = "site_vitrine";
 const COACHING = "coaching_individuel";
@@ -80,7 +90,38 @@ async function coaching(db: SupabaseClient, quoi: Changement, r: RdvCrm, contact
   if (error) throw new Error(`coaching_reservations : ${error.message}`);
 }
 
-export async function suiteCrm(db: SupabaseClient, quoi: Changement, r: RdvCrm, ev: Evenement, hote: Hote, ancien?: RdvCrm) {
+/**
+ * Déplacement : le call de l'ancien rendez-vous suit le nouveau (même ligne dans
+ * « Mes calls »). Renvoie l'id du call déplacé, ou null s'il faut un nouveau call
+ * (call introuvable, ou déjà traité : son résultat est gardé).
+ */
+async function deplacerCall(db: SupabaseClient, r: RdvCrm, ev: Evenement, hote: Hote, ancien: RdvCrm, contactId: string, par: ParQui) {
+  const { data: actuel } = await db.from("calls").select("id, status, scheduled_at, assigned_to, lead_id")
+    .eq("calendly_event_id", ref(ancien.id)).maybeSingle();
+  if (!actuel || actuel.status !== "planifie") return { callId: null, ancienCall: (actuel?.id as string) ?? null };
+  const { data: maj, error } = await db.from("calls").update({
+    calendly_event_id: ref(r.id),
+    event_type: ev.event_type,
+    scheduled_at: r.debut,
+    duration_minutes: minutes(r),
+    assigned_to: hote.hote_id,
+  }).eq("id", actuel.id).eq("status", "planifie").select("id").maybeSingle();
+  if (error || !maj) return { callId: null, ancienCall: actuel.id as string };
+  const autreCloser = actuel.assigned_to && actuel.assigned_to !== hote.hote_id;
+  await db.from("call_activities").insert({
+    call_id: actuel.id,
+    user_id: null,
+    action: "deplace",
+    old_value: actuel.scheduled_at,
+    new_value: r.debut,
+    note: PAR_LIBELLE[par] + (autreCloser ? `, confié à ${hote.nom_affiche ?? "un autre closer"}` : ""),
+  });
+  await db.from("agenda_rdv").update({ contact_id: contactId, lead_id: r.lead_id ?? actuel.lead_id ?? null, call_id: actuel.id }).eq("id", r.id);
+  r.call_id = actuel.id as string; // pour le lien « ouvrir dans la plateforme » de l'e-mail à l'hôte
+  return { callId: actuel.id as string, ancienCall: actuel.id as string };
+}
+
+export async function suiteCrm(db: SupabaseClient, quoi: Changement, r: RdvCrm, ev: Evenement, hote: Hote, ancien?: RdvCrm, par: ParQui = "prospect") {
   const contactId = await contact(db, r);
 
   if (ev.event_type === COACHING) {
@@ -94,9 +135,14 @@ export async function suiteCrm(db: SupabaseClient, quoi: Changement, r: RdvCrm, 
     return;
   }
 
-  // Déplacement : l'ancien call est annulé (comme une replanification Calendly), le nouveau s'y rattache.
+  // Déplacement : le même call suit le rendez-vous. Call déjà traité : il garde son résultat
+  // et le nouveau call s'y rattache (rescheduled_from).
   let replanifie: string | null = null;
-  if (quoi === "decale" && ancien) replanifie = (await annulerCall(db, ancien.id, "Rendez-vous déplacé", "invitee")) ?? null;
+  if (quoi === "decale" && ancien) {
+    const d = await deplacerCall(db, r, ev, hote, ancien, contactId, par);
+    if (d.callId) return;
+    replanifie = d.ancienCall;
+  }
 
   const { data: existant } = await db.from("calls").select("id").eq("calendly_event_id", ref(r.id)).maybeSingle();
   if (existant) return; // idempotence

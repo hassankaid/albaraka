@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import PubOrigine from "@/components/PubOrigine";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Card, CardContent } from "@/components/ui/card";
-import { RefreshCw, UserCheck, MessageSquare, UserPlus, Sparkles, PhoneCall, CalendarClock, Pencil } from "lucide-react";
+import { RefreshCw, UserCheck, MessageSquare, UserPlus, Sparkles, PhoneCall, CalendarClock, Pencil, MoveRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -18,6 +18,7 @@ import { QUIZ_QUESTIONS } from "@/lib/leadScoring";
 import { BlocPriorite, type ScoringAffiche } from "@/components/leads/BlocPriorite";
 import { BadgeHorsZone } from "@/components/leads/HorsZone";
 import { ReponsesPostConf } from "@/components/leads/ReponsesPostConf";
+import { callsDeplaces } from "@/lib/callsDeplaces";
 
 type ScoringResponse = ScoringAffiche & { id: string };
 
@@ -201,8 +202,11 @@ export default function ContactSheet({
       events.push({ type: "lead", id: l.id!, date: l.created_at || "", data: l });
     });
 
+    // Ancien call annulé puis remplacé (déplacement Calendly ou ancien moteur) : affiché « Déplacé »
+    const deplaces = callsDeplaces(callsRes.data ?? []);
     callsRes.data?.forEach((c) => {
-      events.push({ type: "call", id: c.id!, date: c.created_at || c.scheduled_at || "", data: c });
+      const vers = c.id ? deplaces.get(c.id) : undefined;
+      events.push({ type: "call", id: c.id!, date: c.created_at || c.scheduled_at || "", data: { ...c, _deplace_vers: vers?.scheduled_at ?? null } });
     });
 
     salesRes.data?.forEach((s) => {
@@ -700,15 +704,24 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
 };
 
 function CallEvent({ data, userTz, contact }: { data: any; userTz: string; contact: ContactDetail | null }) {
-  const typeLabel = data.event_type ? (EVENT_TYPE_LABELS[data.event_type] || data.event_type) : "Appel";
+  const typeLabel = data.event_type_label || (data.event_type ? (EVENT_TYPE_LABELS[data.event_type] || data.event_type) : "Appel");
+  // Statut ACTUEL du call (07/12/2026) : avant, toujours « Planifié », d'où plusieurs RDV identiques dans la timeline
+  const statut = data.status || "planifie";
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm font-medium text-foreground">{typeLabel}</p>
-        <Badge variant="outline" className={`text-xs ${STATUS_COLORS["planifie"] || ""}`}>
-          {STATUS_LABELS["planifie"]}
-        </Badge>
+        <p className="text-sm font-medium text-foreground">RDV pris · {typeLabel}</p>
+        {data._deplace_vers ? (
+          <Badge variant="outline" className="text-xs border-sky-500/40 bg-sky-500/10 text-sky-400">Déplacé</Badge>
+        ) : (
+          <Badge variant="outline" className={`text-xs ${STATUS_COLORS[statut] || ""}`}>
+            {STATUS_LABELS[statut] || statut}
+          </Badge>
+        )}
       </div>
+      {data._deplace_vers && (
+        <p className="text-xs text-sky-400 flex items-center gap-1"><MoveRight className="w-3 h-3" />Déplacé au {formatDateTime(data._deplace_vers, userTz)}</p>
+      )}
       {data.assigned_to_name && (
         <span className="text-xs text-muted-foreground">avec {data.assigned_to_name}</span>
       )}
@@ -767,6 +780,22 @@ function CallActivityEvent({ data, userTz }: { data: any; userTz: string }) {
           {data._resolved_old_name && <> (au lieu de {data._resolved_old_name})</>}
         </p>
         <span className="text-xs text-muted-foreground">par {userName}</span>
+      </div>
+    );
+  }
+
+  // RDV déplacé sans nouveau call (moteur de RDV, 07/12/2026) : ancienne → nouvelle date
+  if (data.action === "deplace") {
+    return (
+      <div className="flex items-start gap-2">
+        <MoveRight className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+        <div>
+          <p className="text-sm text-foreground">
+            RDV déplacé{data.old_value ? <> du <strong>{formatDateTime(data.old_value, userTz)}</strong></> : null}
+            {data.new_value ? <> au <strong>{formatDateTime(data.new_value, userTz)}</strong></> : null}
+          </p>
+          {data.note && <span className="text-xs text-muted-foreground">{data.note}</span>}
+        </div>
       </div>
     );
   }
