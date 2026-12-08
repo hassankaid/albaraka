@@ -48,7 +48,7 @@ export const ISSUE_LIBELLES: Record<IssueFollowUp, string> = {
 };
 
 export const ISSUE_AIDE: Partial<Record<IssueFollowUp, string>> = {
-  close: "Il a signé : le call passe en Closé.",
+  close: "Il a signé.",
   non_close: "Il a eu sa réponse et ne prend pas.",
   pas_interesse: "Il n'est plus intéressé.",
   pas_de_reponse: "Injoignable : on réessaie à une autre date.",
