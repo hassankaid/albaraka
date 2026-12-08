@@ -15,6 +15,7 @@ import TableauKpis, { type ColonneKpi } from "./TableauKpis";
 import KpiVedette from "./KpiVedette";
 import AnalyseSegments from "./AnalyseSegments";
 import BlocRendezVous from "./BlocRendezVous";
+import CplParJour from "./CplParJour";
 
 export default function VueConference({ onPeriodeChange }: { onPeriodeChange?: (f: ConferenceFilter) => void }) {
   const conferences = useMemo(() => {
@@ -51,6 +52,7 @@ export default function VueConference({ onPeriodeChange }: { onPeriodeChange?: (
   const { data: depensesConnues } = useDepensesConnues();
 
   const lignes = data ?? [];
+  const mention = date ? mentionDepensesConnues(date, depensesConnues) : undefined;
   const kpis = useMemo(() => calculerKpis(additionner(lignes)), [lignes]);
 
   const colonnes: ColonneKpi[] = [
@@ -66,6 +68,12 @@ export default function VueConference({ onPeriodeChange }: { onPeriodeChange?: (
       <Card>
         <CardHeader className="pb-3 flex-row items-center justify-between gap-4 space-y-0">
           <CardTitle className="font-heading text-xl font-semibold">Performance d'une conférence</CardTitle>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+          {mention && (
+            <span className="rounded-full border border-amber-400/50 bg-amber-400/10 px-2.5 py-0.5 text-xs font-medium text-amber-200" data-testid="mention-depense">
+              {mention.charAt(0).toUpperCase() + mention.slice(1)}
+            </span>
+          )}
           <Select value={date} onValueChange={setDate}>
             <SelectTrigger className="w-[280px]">
               <SelectValue placeholder="Choisir une conférence" />
@@ -78,6 +86,7 @@ export default function VueConference({ onPeriodeChange }: { onPeriodeChange?: (
               ))}
             </SelectContent>
           </Select>
+          </div>
         </CardHeader>
         <CardContent>
           {isLoading ? (
@@ -86,7 +95,7 @@ export default function VueConference({ onPeriodeChange }: { onPeriodeChange?: (
             <p className="text-sm text-destructive">Impossible de charger les données : {(error as any)?.message ?? "erreur inconnue"}</p>
           ) : (
             <>
-              <KpiVedette kpis={kpis} mentionDepenses={date ? mentionDepensesConnues(date, depensesConnues) : undefined} />
+              <KpiVedette kpis={kpis} mentionDepenses={mention} />
               <div className="mt-4">
                 <TableauKpis kpis={kpis} colonnes={colonnes} />
               </div>
@@ -99,6 +108,8 @@ export default function VueConference({ onPeriodeChange }: { onPeriodeChange?: (
           )}
         </CardContent>
       </Card>
+
+      {date && <CplParJour conference={date} mentionDepenses={mention} />}
 
       {date && <BlocRendezVous periode={{ mode: "conference", from: date, to: date }} />}
 

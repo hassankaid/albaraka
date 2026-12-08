@@ -78,8 +78,8 @@ describe("classement des segments", () => {
 
 describe("mention des dépenses connues", () => {
   it("prévient quand la période n'est pas encore couverte", () => {
-    expect(mentionDepensesConnues("2026-11-01", "2026-10-31")).toBe("dépenses connues jusqu'au 31/10");
-    expect(mentionDepensesConnues("2026-11-30", "2026-11-01")).toBe("dépenses connues jusqu'au 01/11");
+    expect(mentionDepensesConnues("2026-11-01", "2026-10-31")).toBe("dépense connue jusqu'au 31/10");
+    expect(mentionDepensesConnues("2026-11-30", "2026-11-01")).toBe("dépense connue jusqu'au 01/11");
   });
 
   it("se tait quand la période est couverte, ou quand la date est inconnue", () => {

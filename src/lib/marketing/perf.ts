@@ -22,14 +22,22 @@ export interface PerfBrute {
   ventes: number;
   ca: number;
   depense: number;
+  /**
+   * Leads des seuls jours dont la dépense est connue (08/12/2026). La dépense d'un jour
+   * n'arrive que le lendemain matin : diviser la dépense connue par tous les leads
+   * ferait baisser le coût par lead à tort. Absent = tous les leads.
+   */
+  leadsCpl?: number;
 }
 
-/** Les quatre mesures additionnables. */
+/** Les mesures additionnables. */
 export interface Mesures {
   leads: number;
   ventes: number;
   ca: number;
   depense: number;
+  /** Leads des jours dont la dépense est connue — le dénominateur du coût par lead. */
+  leadsCpl?: number;
 }
 
 /** Mesures + indicateurs dérivés. `null` = non calculable, à afficher « — ». */
@@ -45,7 +53,7 @@ export interface Kpis extends Mesures {
   caParLead: number | null;
 }
 
-export const MESURES_NULLES: Mesures = { leads: 0, ventes: 0, ca: 0, depense: 0 };
+export const MESURES_NULLES: Mesures = { leads: 0, ventes: 0, ca: 0, depense: 0, leadsCpl: 0 };
 
 export function additionner(lignes: Mesures[]): Mesures {
   return lignes.reduce(
@@ -54,6 +62,7 @@ export function additionner(lignes: Mesures[]): Mesures {
       ventes: a.ventes + l.ventes,
       ca: a.ca + l.ca,
       depense: a.depense + l.depense,
+      leadsCpl: (a.leadsCpl ?? a.leads) + (l.leadsCpl ?? l.leads),
     }),
     { ...MESURES_NULLES },
   );
@@ -66,7 +75,7 @@ function ratio(numerateur: number, denominateur: number): number | null {
 export function calculerKpis(m: Mesures): Kpis {
   return {
     ...m,
-    cpl: m.depense > 0 ? ratio(m.depense, m.leads) : null,
+    cpl: m.depense > 0 ? ratio(m.depense, m.leadsCpl ?? m.leads) : null,
     coutParVente: m.depense > 0 ? ratio(m.depense, m.ventes) : null,
     roi: m.depense > 0 ? ((m.ca - m.depense) / m.depense) * 100 : null,
     tauxConversion: m.leads > 0 ? (m.ventes / m.leads) * 100 : null,
@@ -249,7 +258,7 @@ export function classer(segments: Segment[]): Classement {
 export function mentionDepensesConnues(finPeriode: string, connuesJusquau: string | null | undefined): string | undefined {
   if (!connuesJusquau || connuesJusquau >= finPeriode) return undefined;
   const [, mois, jour] = connuesJusquau.split("-");
-  return `dépenses connues jusqu'au ${jour}/${mois}`;
+  return `dépense connue jusqu'au ${jour}/${mois}`;
 }
 
 export const libelleCritere = (c: Critere): string =>

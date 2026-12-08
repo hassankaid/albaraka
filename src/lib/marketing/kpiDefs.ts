@@ -31,7 +31,7 @@ export const KPIS: DefKpi[] = [
   {
     cle: "cpl",
     libelle: "CPL",
-    aide: "Dépense publicitaire divisée par le nombre de leads. Vide sans dépense : un lead organique n'a pas de coût publicitaire.",
+    aide: "Dépense publicitaire divisée par le nombre de leads, sur les seuls jours dont la dépense est connue (elle arrive le lendemain matin). Vide sans dépense : un lead organique n'a pas de coût publicitaire.",
     sens: "bas",
     valeur: (k) => k.cpl,
     format: (v) => fmtEuros(v, 2),

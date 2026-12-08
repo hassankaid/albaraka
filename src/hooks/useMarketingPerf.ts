@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- fonctions SQL absentes des types générés */
 // ─────────────────────────────────────────────────────────────────────────
 // Accès aux données du tableau de bord Marketing V2.
 //
@@ -35,6 +36,7 @@ async function chargerPerf(p: PeriodePerf): Promise<PerfBrute[]> {
     ventes: Number(r.ventes ?? 0),
     ca: Number(r.ca ?? 0),
     depense: Number(r.depense ?? 0),
+    leadsCpl: r.leads_cpl == null ? undefined : Number(r.leads_cpl),
   }));
 }
 
@@ -56,6 +58,38 @@ export function useDepensesConnues() {
       const { data, error } = await (supabase as any).rpc("marketing_depenses_connues_jusqu_au");
       if (error) throw error;
       return data ?? null;
+    },
+  });
+}
+
+// ── Coût par lead jour par jour et par plateforme (08/12/2026) ─────────────
+
+export type PlateformeCpl = "snap" | "meta" | "google" | "autres";
+
+export interface CplJour {
+  jour: string; // YYYY-MM-DD, au fuseau de la plateforme (Dubaï pour Snap)
+  plateforme: PlateformeCpl;
+  depense: number;
+  leads: number;
+  /** La dépense de ce jour est arrivée. */
+  connu: boolean;
+}
+
+export function useCplJours(conference: string | null) {
+  return useQuery({
+    queryKey: ["marketing-cpl-jours", conference],
+    enabled: !!conference,
+    staleTime: 60_000,
+    queryFn: async (): Promise<CplJour[]> => {
+      const { data, error } = await (supabase as any).rpc("marketing_cpl_jours", { p_conference: conference });
+      if (error) throw error;
+      return (data ?? []).map((r: any) => ({
+        jour: r.jour,
+        plateforme: r.plateforme,
+        depense: Number(r.depense ?? 0),
+        leads: Number(r.leads ?? 0),
+        connu: !!r.connu,
+      }));
     },
   });
 }

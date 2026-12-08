@@ -58,7 +58,13 @@ function construire(k: Kpis, comparaison?: Kpis, mentionDepenses?: string): Vede
     {
       libelle: "Coût par lead",
       valeur: fmtEuros(k.cpl, 2),
-      precision: k.cpl === null ? "hors canaux payants" : undefined,
+      // Le coût par lead ne compte que les leads des jours dont la dépense est connue :
+      // on dit sur combien de leads il est calculé dès qu'il en laisse de côté.
+      precision: k.cpl === null
+        ? "hors canaux payants"
+        : k.leadsCpl !== undefined && k.leadsCpl < k.leads
+          ? `sur ${fmtNombre(k.leadsCpl)} lead${k.leadsCpl > 1 ? "s" : ""}${mentionDepenses ? `, ${mentionDepenses}` : " (jours dont la dépense est connue)"}`
+          : undefined,
       ton: "neutre",
     },
   ];
