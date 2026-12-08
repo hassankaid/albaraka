@@ -20,6 +20,8 @@ import { fr } from "date-fns/locale";
 import { useToast } from "@/hooks/use-toast";
 import { LEAD_STATUS_LABELS, DM_EDITABLE_STATUSES, estStatutDm, MOTIFS_FOLLOW_UP, STATUT_FOLLOW_UP } from "@/lib/leadConfig";
 import { BadgeFollowUp, ChampsFollowUp } from "@/components/leads/FollowUp";
+import FollowUpEnCours, { clePersonne } from "@/components/followups/FollowUpEnCours";
+import { dateHeureParis, estAVenir } from "@/lib/followUps";
 import { CharteSetterDm } from "@/components/apporteur/CharteSetterDm";
 import { BoutonRelanceFaite, StatutLead, SuiviRelances } from "@/components/leads/Relances";
 import { apresRelance, etapeRelance, STATUT_RELANCE } from "@/lib/relances";
@@ -165,8 +167,9 @@ export default function ApporteurLeads() {
   const [editNote, setEditNote] = useState("");
   const [editSaving, setEditSaving] = useState(false);
   // Follow-up (24/11/2026) : date obligatoire + motif, enregistrés par mettre_en_follow_up
-  const [followUps, setFollowUps] = useState<Map<string, { le: string; motif: string | null }>>(new Map());
+  const [followUps, setFollowUps] = useState<Map<string, { le: string; motif: string | null; heure?: string | null }>>(new Map());
   const [fuLe, setFuLe] = useState("");
+  const [fuHeure, setFuHeure] = useState("");
   const [fuMotif, setFuMotif] = useState<string>(MOTIFS_FOLLOW_UP[0]);
   const [fuPrecision, setFuPrecision] = useState("");
 
@@ -213,7 +216,8 @@ export default function ApporteurLeads() {
     setEditNote("");
     const fu = lead.id ? followUps.get(lead.id) : undefined;
     const motif = fu?.motif || "";
-    setFuLe(fu?.le || "");
+    setFuLe("");
+    setFuHeure("");
     setFuMotif((MOTIFS_FOLLOW_UP as readonly string[]).includes(motif) ? motif : motif ? "Autre" : MOTIFS_FOLLOW_UP[0]);
     setFuPrecision((MOTIFS_FOLLOW_UP as readonly string[]).includes(motif) ? "" : motif);
   }
@@ -227,12 +231,14 @@ export default function ApporteurLeads() {
       //    collab, l'apporteur ne peut PAS toucher au statut (l'assigné le
       //    pilote). Cf. canEditStatus.
       let statusResult: { ok: boolean; changed: boolean; recycled?: boolean } | null = null;
-      const fu = editLead.id ? followUps.get(editLead.id) : undefined;
+      // Follow-up (08/12/2026) : date ET heure ; un lead déjà en follow-up se reporte par son compte rendu
       const motifFollowUp = fuMotif === "Autre" ? fuPrecision.trim() || "Autre" : fuMotif;
-      const followUpChange = canEditStatus && editStatus === STATUT_FOLLOW_UP
-        && (editLead.status !== STATUT_FOLLOW_UP || fuLe !== (fu?.le || "") || motifFollowUp !== (fu?.motif || ""));
-      if (canEditStatus && editStatus === STATUT_FOLLOW_UP && !fuLe) {
-        throw new Error("Choisis la date à laquelle recontacter ce lead.");
+      const followUpChange = canEditStatus && editStatus === STATUT_FOLLOW_UP && editLead.status !== STATUT_FOLLOW_UP;
+      if (followUpChange && (!fuLe || !fuHeure)) {
+        throw new Error("Choisis la date et l'heure auxquelles recontacter ce lead.");
+      }
+      if (followUpChange && !estAVenir(fuLe, fuHeure)) {
+        throw new Error("Choisis une date et une heure à venir.");
       }
       if (followUpChange) {
         const { error: fuErr } = await (supabase as any).rpc("mettre_en_follow_up", {
@@ -240,10 +246,11 @@ export default function ApporteurLeads() {
           p_le: fuLe,
           p_motif: motifFollowUp,
           p_note: editNote.trim() || null,
+          p_heure: fuHeure,
         });
         if (fuErr) throw new Error(fuErr.message);
         statusResult = { ok: true, changed: true };
-      } else if (canEditStatus) {
+      } else if (canEditStatus && !(editLead.status === STATUT_FOLLOW_UP && editStatus === STATUT_FOLLOW_UP)) {
         const { data: statusData, error: statusErr } = await (supabase as any).rpc(
           "apporteur_update_lead_status",
           {
@@ -322,9 +329,15 @@ export default function ApporteurLeads() {
     setLeads(data || []);
     const ids = (data || []).filter((l) => l.status === STATUT_FOLLOW_UP).map((l) => l.id!);
     if (ids.length) {
-      const { data: fus } = await (supabase as any).from("leads").select("id, follow_up_le, follow_up_motif").in("id", ids);
+      const [{ data: fus }, { data: ouverts }] = await Promise.all([
+        (supabase as any).from("leads").select("id, follow_up_le, follow_up_motif").in("id", ids),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- table follow_ups (08/12/2026) absente des types générés
+        (supabase as any).from("follow_ups").select("lead_id, prevu_le, heure_precisee").eq("statut", "a_faire").in("lead_id", ids),
+      ]);
+      const heures = new Map(((ouverts || []) as { lead_id: string; prevu_le: string | null; heure_precisee: boolean }[])
+        .filter((o) => o.prevu_le && o.heure_precisee).map((o) => [o.lead_id, dateHeureParis(o.prevu_le!).heure]));
       setFollowUps(new Map(((fus || []) as { id: string; follow_up_le: string; follow_up_motif: string | null }[])
-        .map((f) => [f.id, { le: f.follow_up_le, motif: f.follow_up_motif }])));
+        .map((f) => [f.id, { le: f.follow_up_le, motif: f.follow_up_motif, heure: heures.get(f.id) ?? null }])));
     } else setFollowUps(new Map());
     setLoading(false);
   }, [profile]);
@@ -598,7 +611,7 @@ export default function ApporteurLeads() {
                     <TableCell>
                       <div className="flex flex-col items-start gap-1">
                         <StatutLead lead={lead} className="text-xs" />
-                      {lead.status === STATUT_FOLLOW_UP && <BadgeFollowUp le={followUps.get(lead.id!)?.le} motif={followUps.get(lead.id!)?.motif} />}
+                      {lead.status === STATUT_FOLLOW_UP && <BadgeFollowUp le={followUps.get(lead.id!)?.le} heure={followUps.get(lead.id!)?.heure} motif={followUps.get(lead.id!)?.motif} />}
                         {etapeRelance(lead) && peutRelancer(lead) && (
                           <BoutonRelanceFaite
                             lead={lead}
@@ -671,7 +684,7 @@ export default function ApporteurLeads() {
                     </div>
                     <div className="flex items-center gap-1.5 flex-shrink-0">
                       <StatutLead lead={lead} className="text-xs" />
-                        {lead.status === STATUT_FOLLOW_UP && <BadgeFollowUp le={followUps.get(lead.id!)?.le} motif={followUps.get(lead.id!)?.motif} />}
+                        {lead.status === STATUT_FOLLOW_UP && <BadgeFollowUp le={followUps.get(lead.id!)?.le} heure={followUps.get(lead.id!)?.heure} motif={followUps.get(lead.id!)?.motif} />}
                       {peutVoirParcours(lead) && (
                         <button
                           type="button"
@@ -885,9 +898,17 @@ export default function ApporteurLeads() {
                 </Select>
               </div>
 
-              {canEditStatus && editStatus === STATUT_FOLLOW_UP && (
+              {editLead.status === STATUT_FOLLOW_UP && editStatus === STATUT_FOLLOW_UP && (
+                <FollowUpEnCours
+                  personne={clePersonne(editLead.contact_id, editLead.id)}
+                  nom={editLead.raw_full_name || undefined}
+                  peutAgir={(fu) => fu.responsable_id === profile?.id}
+                  onChange={() => void fetchLeads()}
+                />
+              )}
+              {canEditStatus && editLead.status !== STATUT_FOLLOW_UP && editStatus === STATUT_FOLLOW_UP && (
                 <ChampsFollowUp
-                  le={fuLe} onLe={setFuLe} motif={fuMotif} onMotif={setFuMotif}
+                  le={fuLe} onLe={setFuLe} heure={fuHeure} onHeure={setFuHeure} motif={fuMotif} onMotif={setFuMotif}
                   precision={fuPrecision} onPrecision={setFuPrecision}
                 />
               )}

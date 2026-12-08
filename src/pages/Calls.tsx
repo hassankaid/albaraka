@@ -95,7 +95,11 @@ export default function Calls() {
   const [calls, setCalls] = useState<CallEnriched[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [tab, setTab] = useState("aujourdhui");
+  // Lien direct vers un onglet (notifications de follow-up : /calls?onglet=mes_follow_up)
+  const [tab, setTab] = useState(() => {
+    const o = new URLSearchParams(window.location.search).get("onglet");
+    return o === "mes_follow_up" || o === "a_rappeler" ? o : "aujourdhui";
+  });
   const { data: aRappeler } = useARappeler();
   const nbARappeler = aRappeler?.length ?? 0;
   const userTz = profile?.timezone || "Europe/Paris";
@@ -188,11 +192,6 @@ export default function Calls() {
     return lignes.filter(c => c.assigned_to === profile.id);
   }, [groupes, profile, isCeo]);
 
-  // « Mes follow-up » : les calls en follow-up de la personne (le CEO voit les siens aussi)
-  const mesFollowUpCalls = useMemo(
-    () => calls.filter((c) => c.status === "follow_up" && (!profile || c.assigned_to === profile.id || (isCeo && !c.assigned_to))),
-    [calls, profile, isCeo],
-  );
 
   const counts = useMemo(() => ({
     today: scopedCalls.filter((c) => c.scheduled_at && isToday(new Date(c.scheduled_at)) && c.status === "planifie").length,
@@ -379,7 +378,7 @@ export default function Calls() {
         <ARappelerAujourdhui voirCloser={isCeo} onOuvrirContact={(id) => setContactSheetId(id)} />
       ) : tab === "mes_follow_up" ? (
         <MesFollowUps
-          calls={mesFollowUpCalls}
+          calls={calls}
           onTraiterCall={(c) => setProcessCall(c)}
           onOuvrirContact={(id) => setContactSheetId(id)}
         />

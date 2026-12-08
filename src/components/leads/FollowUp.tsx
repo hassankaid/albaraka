@@ -1,9 +1,11 @@
-// Follow-up (22/11/2026, demande de Sabrina) : date de relance d'un lead ou d'un
-// suivi de closer, avec son échéance (aujourd'hui, en retard, à venir).
+// Follow-up (22/11/2026, demande de Sabrina ; heure ajoutée le 08/12/2026) : date et
+// heure de relance d'un lead ou d'un suivi de closer, avec son échéance.
 import { CalendarClock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { aujourdhuiParis, echeanceFollowUp, MOTIFS_FOLLOW_UP } from "@/lib/leadConfig";
 import { Input } from "@/components/ui/input";
+import ChampsDateHeure from "@/components/followups/ChampsDateHeure";
+import { heureDeBase } from "@/lib/followUps";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const LIBELLE = { retard: "en retard", aujourdhui: "aujourd'hui", a_venir: "" } as const;
@@ -18,27 +20,29 @@ export function dateCourte(le: string): string {
   return `${j}/${m}${a !== String(new Date().getFullYear()) ? `/${a.slice(2)}` : ""}`;
 }
 
-export function BadgeFollowUp({ le, motif, className }: { le: string | null | undefined; motif?: string | null; className?: string }) {
+export function BadgeFollowUp({ le, heure, motif, className }: { le: string | null | undefined; heure?: string | null; motif?: string | null; className?: string }) {
   const e = echeanceFollowUp(le, aujourdhuiParis());
   if (!le || !e) return null;
+  const h = heure ? ` à ${heure.slice(0, 5).replace(":", "h")}` : "";
   return (
     <span
       className={cn("inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold", COULEUR[e], className)}
-      title={motif ? `Relance prévue le ${dateCourte(le)} · ${motif}` : `Relance prévue le ${dateCourte(le)}`}
+      title={motif ? `Relance prévue le ${dateCourte(le)}${h} · ${motif}` : `Relance prévue le ${dateCourte(le)}${h}`}
       data-testid="badge-follow-up"
     >
       <CalendarClock className="h-3 w-3" />
-      {dateCourte(le)}
+      {dateCourte(le)}{h}
       {LIBELLE[e] && <span>· {LIBELLE[e]}</span>}
     </span>
   );
 }
 
-/** Date de relance (obligatoire) et motif d'un follow-up : fenêtre de traitement et espace /my-space. */
+/** Date et heure de relance (obligatoires) et motif d'un follow-up : fenêtre de traitement et espace /my-space. */
 export function ChampsFollowUp({
-  le, onLe, motif, onMotif, precision, onPrecision, disabled,
+  le, onLe, heure, onHeure, motif, onMotif, precision, onPrecision, disabled,
 }: {
   le: string; onLe: (v: string) => void;
+  heure: string; onHeure: (v: string) => void;
   motif: string; onMotif: (v: string) => void;
   precision: string; onPrecision: (v: string) => void;
   disabled?: boolean;
@@ -46,13 +50,10 @@ export function ChampsFollowUp({
   return (
     <div className="rounded-md border border-pink-500/30 bg-pink-500/5 p-3 space-y-2" data-testid="bloc-follow-up">
       <p className="text-xs text-muted-foreground">
-        Lead intéressé, à recontacter à une date précise. Il sort du suivi des relances et reste chez toi jusqu'à cette date : un rappel t'arrive le matin même.
+        Lead intéressé, à recontacter à une date et une heure précises. Il sort du suivi des relances et reste chez toi : un rappel t'arrive le matin même et 15 minutes avant.
       </p>
-      <div className="grid grid-cols-2 gap-2">
-        <div className="space-y-1">
-          <label className="text-xs font-medium" htmlFor="fu-le">Date de relance</label>
-          <Input id="fu-le" type="date" className="block w-full min-w-0 appearance-none text-left" value={le} min={aujourdhuiParis()} onChange={(e) => onLe(e.target.value)} disabled={disabled} />
-        </div>
+      <ChampsDateHeure date={le} heure={heure} onDate={onLe} onHeure={onHeure} base={heureDeBase(null, false)} disabled={disabled} idPrefixe="fu" />
+      <div>
         <div className="space-y-1">
           <label className="text-xs font-medium">Motif</label>
           <Select value={motif} onValueChange={onMotif} disabled={disabled}>

@@ -13,11 +13,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Separator } from "@/components/ui/separator";
 import { AlertTriangle, Save, UserCheck } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDateTime } from "@/lib/formatDate";
-import { Input } from "@/components/ui/input";
 import ActionsRdvAgenda from "@/components/agenda/ActionsRdvAgenda";
-import { aujourdhuiParis } from "@/lib/leadConfig";
+import { MOTIFS_FOLLOW_UP } from "@/lib/leadConfig";
+import FollowUpEnCours, { clePersonne } from "@/components/followups/FollowUpEnCours";
+import ChampsDateHeure from "@/components/followups/ChampsDateHeure";
+import { estAVenir, heureDeBase } from "@/lib/followUps";
 
 type CallEnriched = Tables<"calls_enriched">;
 
@@ -90,9 +92,12 @@ export default function ProcessCallModal({ call, open, onClose, onSuccess, onOpe
     : null;
   const { profile: user } = useAuth();
   const { toast } = useToast();
+  const qc = useQueryClient();
   const [status, setStatus] = useState("");
+  // Follow-up (refonte du 08/12/2026) : date ET heure, via mettre_call_en_follow_up
   const [fuLe, setFuLe] = useState("");
-  const [fuInitial, setFuInitial] = useState("");
+  const [fuHeure, setFuHeure] = useState("");
+  const [fuMotif, setFuMotif] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [otherLeadsCount, setOtherLeadsCount] = useState(0);
@@ -116,16 +121,9 @@ export default function ProcessCallModal({ call, open, onClose, onSuccess, onOpe
     if (call && open) {
       setStatus(call.status || "planifie");
       setNote("");
-      // Follow-up (22/11/2026) : date de relance du call
       setFuLe("");
-      setFuInitial("");
-      if (call.id && call.status === "follow_up") {
-        (supabase as any).from("calls").select("follow_up_le").eq("id", call.id).maybeSingle()
-          .then(({ data }: { data: { follow_up_le: string | null } | null }) => {
-            setFuLe(data?.follow_up_le ?? "");
-            setFuInitial(data?.follow_up_le ?? "");
-          });
-      }
+      setFuHeure("");
+      setFuMotif("");
       setChangement(false);
       setNouveauCloser("");
       if (call.contact_id) {
@@ -158,40 +156,42 @@ export default function ProcessCallModal({ call, open, onClose, onSuccess, onOpe
       const statusChanged = status !== oldStatus;
       const hasNote = note.trim().length > 0;
 
-      const followUp = status === "follow_up";
-      const dateChangee = followUp && fuLe !== fuInitial;
-      if (followUp && !fuLe) {
-        toast({ title: "Date de relance obligatoire", description: "Choisis la date à laquelle recontacter ce prospect.", variant: "destructive" });
+      const versFollowUp = statusChanged && status === "follow_up";
+      if (versFollowUp && (!fuLe || !fuHeure)) {
+        toast({ title: "Date et heure obligatoires", description: "Choisis quand recontacter ce prospect.", variant: "destructive" });
+        setSaving(false);
+        return;
+      }
+      if (versFollowUp && !estAVenir(fuLe, fuHeure)) {
+        toast({ title: "Date passée", description: "Choisis une date et une heure à venir.", variant: "destructive" });
         setSaving(false);
         return;
       }
 
-      if (!statusChanged && !hasNote && !dateChangee) {
+      if (!statusChanged && !hasNote) {
         toast({ title: "Aucune modification" });
         setSaving(false);
         return;
       }
 
-      const updatePayload: Record<string, any> = { updated_at: new Date().toISOString() };
-      if (statusChanged) updatePayload.status = status;
-      if (hasNote) updatePayload.closer_notes = note.trim();
-      if (followUp) updatePayload.follow_up_le = fuLe;
-      else if (statusChanged && oldStatus === "follow_up") updatePayload.follow_up_le = null;
-
-      const { error: erreurMaj } = await supabase.from("calls").update(updatePayload).eq("id", call.id);
-      if (erreurMaj) throw erreurMaj;
-
-      if (dateChangee && !statusChanged) {
-        await supabase.from("call_activities").insert({
-          call_id: call.id,
-          user_id: user.id,
-          action: "follow_up_reporte",
-          old_value: fuInitial || null,
-          new_value: fuLe,
+      if (versFollowUp) {
+        // Le call passe « Follow up » et un follow-up est créé (activité tracée par la base)
+        const { error } = await db.rpc("mettre_call_en_follow_up", {
+          p_call_id: call.id, p_le: fuLe, p_heure: fuHeure, p_motif: fuMotif || null, p_note: null,
         });
+        if (error) throw error;
       }
 
-      if (statusChanged) {
+      const updatePayload: Record<string, any> = { updated_at: new Date().toISOString() };
+      if (statusChanged && !versFollowUp) updatePayload.status = status;
+      if (hasNote) updatePayload.closer_notes = note.trim();
+
+      if (Object.keys(updatePayload).length > 1) {
+        const { error: erreurMaj } = await supabase.from("calls").update(updatePayload).eq("id", call.id);
+        if (erreurMaj) throw erreurMaj;
+      }
+
+      if (statusChanged && !versFollowUp) {
         await supabase.from("call_activities").insert({
           call_id: call.id,
           user_id: user.id,
@@ -211,14 +211,19 @@ export default function ProcessCallModal({ call, open, onClose, onSuccess, onOpe
       }
 
       toast({ title: "Call mis à jour" });
+      qc.invalidateQueries({ queryKey: ["mes-follow-ups"] });
+      qc.invalidateQueries({ queryKey: ["follow-ups-personne"] });
       onSuccess();
       onClose();
-    } catch {
-      toast({ title: "Erreur", variant: "destructive" });
+    } catch (e) {
+      toast({ title: "Erreur", description: (e as { message?: string })?.message, variant: "destructive" });
     } finally {
       setSaving(false);
     }
   };
+
+  const enFollowUp = call.status === "follow_up";
+  const personne = clePersonne(call.contact_id, (call as { lead_id?: string | null }).lead_id);
 
   const userTz = user?.timezone || "Europe/Paris";
   const canEdit = call.assigned_to === user?.id || user?.role === "ceo";
@@ -358,9 +363,24 @@ export default function ProcessCallModal({ call, open, onClose, onSuccess, onOpe
         {/* Historique des RDV de la personne (07/12/2026) : remplace « Ce contact a N autres calls » */}
         {call.contact_id && <HistoriqueCallsPersonne contactId={call.contact_id} callId={call.id} userTz={userTz} separateur />}
 
+        {/* Follow-up en cours et précédents (08/12/2026) : le résultat du call se met à jour par le compte rendu */}
+        {personne && (
+          <FollowUpEnCours
+            personne={personne}
+            nom={call.contact_full_name || undefined}
+            peutAgir={(fu) => fu.responsable_id === user?.id || user?.role === "ceo"}
+            onChange={onSuccess}
+          />
+        )}
+
         {/* Section 3: Status change */}
         <div className="space-y-2">
           <h4 className="text-sm font-semibold text-foreground">Statut</h4>
+          {enFollowUp ? (
+            <p className="text-xs text-muted-foreground" data-testid="statut-par-compte-rendu">
+              Ce call est en <strong>Follow up</strong> : son résultat (Closé, Pas closé…) se met à jour par le compte rendu du follow-up.
+            </p>
+          ) : (
           <Select value={status} onValueChange={setStatus} disabled={!canEdit}>
             <SelectTrigger className="bg-background">
               <SelectValue />
@@ -373,11 +393,18 @@ export default function ProcessCallModal({ call, open, onClose, onSuccess, onOpe
               ))}
             </SelectContent>
           </Select>
-          {status === "follow_up" && (
-            <div className="rounded-md border border-pink-500/30 bg-pink-500/5 p-3 space-y-1" data-testid="bloc-follow-up-call">
-              <label className="text-xs font-medium" htmlFor="fu-call-le">Date de relance</label>
-              <Input id="fu-call-le" type="date" className="block w-full min-w-0 appearance-none text-left" value={fuLe} min={aujourdhuiParis()} onChange={(e) => setFuLe(e.target.value)} disabled={!canEdit} />
-              <p className="text-xs text-muted-foreground">Le call apparaît dans « Mes follow-up » à cette date, et tu es prévenu le matin même.</p>
+          )}
+          {!enFollowUp && status === "follow_up" && (
+            <div className="rounded-md border border-pink-500/30 bg-pink-500/5 p-3 space-y-2" data-testid="bloc-follow-up-call">
+              <p className="text-xs font-medium">Quand le recontacter ?</p>
+              <ChampsDateHeure date={fuLe} heure={fuHeure} onDate={setFuLe} onHeure={setFuHeure} base={heureDeBase(null, false)} disabled={!canEdit} idPrefixe="fu-call" />
+              <Select value={fuMotif} onValueChange={setFuMotif} disabled={!canEdit}>
+                <SelectTrigger className="bg-background h-8 text-xs" aria-label="Motif"><SelectValue placeholder="Motif (facultatif)" /></SelectTrigger>
+                <SelectContent>
+                  {MOTIFS_FOLLOW_UP.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">Il apparaît dans « Mes follow-up » : rappel le matin même et 15 minutes avant l'heure.</p>
             </div>
           )}
         </div>

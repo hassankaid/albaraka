@@ -25,6 +25,7 @@ import { fmtEuros, fmtNombre } from "@/lib/marketing/perf";
 import { classeurXlsx } from "@/lib/classeurXlsx";
 import { cn } from "@/lib/utils";
 import { useSalesDashboard } from "@/hooks/useSalesDashboard";
+import StatsFollowUps from "./StatsFollowUps";
 import PerformanceSources from "./PerformanceSources";
 import ObjectifsSemaine from "./ObjectifsSemaine";
 import Recommandations from "./Recommandations";
@@ -351,6 +352,9 @@ export default function SalesTab() {
               )}
             </CardContent>
           </Card>
+
+          {/* ─── Follow-up (08/12/2026) ─────────────────────────── */}
+          <StatsFollowUps filtre={filtre} />
 
           {/* ─── À corriger ─────────────────────────────────────── */}
           <BlocACorriger c={calc.corriger} />

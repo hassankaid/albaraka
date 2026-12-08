@@ -37,6 +37,8 @@ type LeadEnriched = Tables<"leads_enriched"> & {
 import { LEAD_STATUS_COLORS, LEAD_STATUS_LABELS, STATUT_RAPPEL, getLeadStatusListForLevel, STATUT_FOLLOW_UP, MOTIFS_FOLLOW_UP } from "@/lib/leadConfig";
 import { SuiviRelances } from "@/components/leads/Relances";
 import { ChampsFollowUp } from "@/components/leads/FollowUp";
+import FollowUpEnCours, { clePersonne } from "@/components/followups/FollowUpEnCours";
+import { estAVenir } from "@/lib/followUps";
 import { STATUT_RELANCE } from "@/lib/relances";
 import { estAds, useCanaux } from "@/lib/leadSources";
 import { delaiTraitement } from "@/lib/delaiTraitement";
@@ -73,7 +75,7 @@ export default function ProcessLeadModal({ lead, open, onClose, onSuccess, onOpe
   const [fuLe, setFuLe] = useState("");
   const [fuMotif, setFuMotif] = useState<string>(MOTIFS_FOLLOW_UP[0]);
   const [fuPrecision, setFuPrecision] = useState("");
-  const [fuInitial, setFuInitial] = useState<{ le: string; motif: string }>({ le: "", motif: "" });
+  const [fuHeure, setFuHeure] = useState("");
 
   const canEdit = !!lead && (lead.assigned_to === user?.id || user?.role === "ceo");
 
@@ -104,28 +106,9 @@ export default function ProcessLeadModal({ lead, open, onClose, onSuccess, onOpe
           });
       }
       setFuLe("");
+      setFuHeure("");
       setFuMotif(MOTIFS_FOLLOW_UP[0]);
       setFuPrecision("");
-      setFuInitial({ le: "", motif: "" });
-      // Date et motif du follow-up en cours (colonnes récentes, hors vue enrichie)
-      if (lead.id && lead.status === STATUT_FOLLOW_UP) {
-        (supabase as any)
-          .from("leads")
-          .select("follow_up_le, follow_up_motif")
-          .eq("id", lead.id)
-          .maybeSingle()
-          .then(({ data }: { data: { follow_up_le: string | null; follow_up_motif: string | null } | null }) => {
-            const le = data?.follow_up_le ?? "";
-            const motif = data?.follow_up_motif ?? "";
-            setFuLe(le);
-            setFuInitial({ le, motif });
-            if ((MOTIFS_FOLLOW_UP as readonly string[]).includes(motif)) setFuMotif(motif);
-            else if (motif) {
-              setFuMotif("Autre");
-              setFuPrecision(motif);
-            }
-          });
-      }
       // Check other leads for this contact
       if (lead.contact_id) {
         supabase
@@ -187,12 +170,17 @@ export default function ProcessLeadModal({ lead, open, onClose, onSuccess, onOpe
       const tagsToRemove = Array.from(originalTagKeys).filter((k) => !selectedTagKeys.has(k));
       const tagsChanged = tagsToAdd.length > 0 || tagsToRemove.length > 0;
 
-      // Follow-up : date obligatoire, enregistré par la fonction du serveur (droits + historique)
+      // Follow-up (08/12/2026) : date ET heure obligatoires, enregistré par la fonction du serveur.
+      // Un lead déjà en follow-up se reporte par le compte rendu du follow-up.
       const motifFollowUp = fuMotif === "Autre" ? fuPrecision.trim() || "Autre" : fuMotif;
-      const followUp = status === STATUT_FOLLOW_UP;
-      const followUpChange = followUp && (statusChanged || fuLe !== fuInitial.le || motifFollowUp !== fuInitial.motif);
-      if (followUp && !fuLe) {
-        toast({ title: "Date de relance obligatoire", description: "Choisis la date à laquelle recontacter ce lead.", variant: "destructive" });
+      const followUpChange = statusChanged && status === STATUT_FOLLOW_UP;
+      if (followUpChange && (!fuLe || !fuHeure)) {
+        toast({ title: "Date et heure obligatoires", description: "Choisis quand recontacter ce lead.", variant: "destructive" });
+        setSaving(false);
+        return;
+      }
+      if (followUpChange && !estAVenir(fuLe, fuHeure)) {
+        toast({ title: "Date passée", description: "Choisis une date et une heure à venir.", variant: "destructive" });
         setSaving(false);
         return;
       }
@@ -229,6 +217,7 @@ export default function ProcessLeadModal({ lead, open, onClose, onSuccess, onOpe
           p_le: fuLe,
           p_motif: motifFollowUp,
           p_note: null,
+          p_heure: fuHeure,
         });
         if (fuErr) throw new Error(fuErr.message || "Erreur follow-up");
       } else if (statusChanged && !perduParServeur) {
@@ -447,9 +436,17 @@ export default function ProcessLeadModal({ lead, open, onClose, onSuccess, onOpe
               Lead de publicité : il part dans « Lead Setting DM » pour être relancé par message par un Setter DM, et sort de tes leads.
             </p>
           )}
-          {status === STATUT_FOLLOW_UP && (
+          {lead.status === STATUT_FOLLOW_UP && status === STATUT_FOLLOW_UP && (
+            <FollowUpEnCours
+              personne={clePersonne(lead.contact_id, lead.id)}
+              nom={lead.contact_full_name || lead.raw_full_name || undefined}
+              peutAgir={(fu) => fu.responsable_id === user?.id || user?.role === "ceo"}
+              onChange={onSuccess}
+            />
+          )}
+          {lead.status !== STATUT_FOLLOW_UP && status === STATUT_FOLLOW_UP && (
             <ChampsFollowUp
-              le={fuLe} onLe={setFuLe} motif={fuMotif} onMotif={setFuMotif}
+              le={fuLe} onLe={setFuLe} heure={fuHeure} onHeure={setFuHeure} motif={fuMotif} onMotif={setFuMotif}
               precision={fuPrecision} onPrecision={setFuPrecision} disabled={!canEdit}
             />
           )}

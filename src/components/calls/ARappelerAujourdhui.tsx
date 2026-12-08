@@ -20,7 +20,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { EncadreReponses, type FichePostConf } from "@/components/leads/ReponsesPostConf";
-import { aujourdhuiParis, MOTIFS_FOLLOW_UP } from "@/lib/leadConfig";
+import { MOTIFS_FOLLOW_UP } from "@/lib/leadConfig";
+import ChampsDateHeure from "@/components/followups/ChampsDateHeure";
+import { estAVenir, heureDeBase } from "@/lib/followUps";
 import { cn } from "@/lib/utils";
 import { BadgeStatutRappel, dateFr, dernierCompteRendu, HistoriqueRappel, jourHeure, STATUTS_RAPPEL, type EntreeRappel } from "@/components/leads/RappelsPostConf";
 
@@ -78,17 +80,19 @@ function FenetreCompteRendu({ rappel, onFerme }: { rappel: ARappeler | null; onF
   const [fuLe, setFuLe] = useState("");
   const [fuMotif, setFuMotif] = useState<string>(MOTIFS_FOLLOW_UP[0]);
   const [fuPrecision, setFuPrecision] = useState("");
+  const [fuHeure, setFuHeure] = useState("");
   const [enCours, setEnCours] = useState(false);
 
   const fermer = () => {
-    setStatut(""); setNote(""); setFuLe(""); setFuMotif(MOTIFS_FOLLOW_UP[0]); setFuPrecision("");
+    setStatut(""); setNote(""); setFuLe(""); setFuHeure(""); setFuMotif(MOTIFS_FOLLOW_UP[0]); setFuPrecision("");
     onFerme();
   };
 
   const enregistrer = async () => {
     if (!rappel) return;
     if (!statut) { toast({ title: "Choisis le résultat du rappel", variant: "destructive" }); return; }
-    if (statut === "follow_up" && !fuLe) { toast({ title: "Choisis la date de relance", variant: "destructive" }); return; }
+    if (statut === "follow_up" && (!fuLe || !fuHeure)) { toast({ title: "Choisis la date et l'heure de relance", variant: "destructive" }); return; }
+    if (statut === "follow_up" && !estAVenir(fuLe, fuHeure)) { toast({ title: "Choisis une date et une heure à venir", variant: "destructive" }); return; }
     setEnCours(true);
     const { error } = await (supabase.rpc as any)("rdv_postconf_rappel_compte_rendu", {
       p_id: rappel.id,
@@ -96,16 +100,18 @@ function FenetreCompteRendu({ rappel, onFerme }: { rappel: ARappeler | null; onF
       p_note: note.trim() || null,
       p_follow_up_le: statut === "follow_up" ? fuLe : null,
       p_motif: statut === "follow_up" ? (fuMotif === "Autre" ? fuPrecision.trim() || "Autre" : fuMotif) : null,
+      p_heure: statut === "follow_up" ? fuHeure : null,
     });
     setEnCours(false);
     if (error) { toast({ title: "Erreur", description: error.message, variant: "destructive" }); return; }
     toast({
       title: "Compte rendu enregistré",
-      description: statut === "follow_up" ? `Ajouté à tes follow-up pour le ${dateFr(fuLe)}.` : "Visible dans l'historique de la fiche.",
+      description: statut === "follow_up" ? `Ajouté à tes follow-up pour le ${dateFr(fuLe)} à ${fuHeure.replace(":", "h")}.` : "Visible dans l'historique de la fiche.",
     });
     qc.invalidateQueries({ queryKey: CLE_A_RAPPELER });
     qc.invalidateQueries({ queryKey: CLE_TRAITES });
     qc.invalidateQueries({ queryKey: ["rdv_postconf_fiche"] });
+    qc.invalidateQueries({ queryKey: ["mes-follow-ups"] });
     fermer();
   };
 
@@ -136,11 +142,8 @@ function FenetreCompteRendu({ rappel, onFerme }: { rappel: ARappeler | null; onF
           </div>
           {statut === "follow_up" && (
             <div className="rounded-md border border-pink-500/30 bg-pink-500/5 p-3 space-y-2" data-testid="bloc-follow-up-rappel">
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <label className="text-xs font-medium" htmlFor="fu-rappel-le">Date de relance</label>
-                  <Input id="fu-rappel-le" type="date" className="block w-full min-w-0 appearance-none text-left" value={fuLe} min={aujourdhuiParis()} onChange={(e) => setFuLe(e.target.value)} />
-                </div>
+              <ChampsDateHeure date={fuLe} heure={fuHeure} onDate={setFuLe} onHeure={setFuHeure} base={heureDeBase(null, false)} idPrefixe="fu-rappel" />
+              <div>
                 <div className="space-y-1">
                   <label className="text-xs font-medium">Motif</label>
                   <Select value={fuMotif} onValueChange={setFuMotif}>
@@ -154,7 +157,7 @@ function FenetreCompteRendu({ rappel, onFerme }: { rappel: ARappeler | null; onF
               {fuMotif === "Autre" && (
                 <Input placeholder="Précise le motif" value={fuPrecision} onChange={(e) => setFuPrecision(e.target.value)} />
               )}
-              <p className="text-xs text-muted-foreground">La personne apparaît dans « Mes follow-up » à cette date, et tu es prévenu le matin même.</p>
+              <p className="text-xs text-muted-foreground">La personne apparaît dans « Mes follow-up » : rappel le matin même et 15 minutes avant l'heure.</p>
             </div>
           )}
           <div className="space-y-1.5">

@@ -30,8 +30,20 @@ describe("follow-up (22/11/2026)", () => {
     expect(screen.getByTestId("badge-follow-up").textContent).toContain("aujourd'hui");
   });
 
-  it("Mes follow-up : sans date d'abord, puis par date", () => {
-    const l = (cle: string, le: string | null): LigneFollowUp => ({ cle, type: "call", nom: cle, telephone: null, le, note: null, contactId: null });
-    expect(trierFollowUps([l("b", "2026-12-05"), l("a", "2026-11-28"), l("x", null)]).map((x) => x.cle)).toEqual(["x", "a", "b"]);
+  it("badge : heure affichée quand elle est connue", () => {
+    const auj = aujourdhuiParis();
+    render(<BadgeFollowUp le={auj} heure="14:30" />);
+    expect(screen.getByTestId("badge-follow-up").textContent).toContain("à 14h30");
+  });
+
+  it("Mes follow-up : en retard, aujourd'hui, à dater, puis à venir (par heure)", () => {
+    const l = (id: string, echeance: LigneFollowUp["echeance"], prevu: string | null): LigneFollowUp => ({
+      fu: { id, prevu_le: prevu } as LigneFollowUp["fu"], nom: id, telephone: null, responsable: null, echeance,
+    });
+    const tri = trierFollowUps([
+      l("v2", "a_venir", "2026-12-12T10:00:00Z"), l("v1", "a_venir", "2026-12-10T10:00:00Z"),
+      l("d", "a_dater", null), l("a", "aujourdhui", "2026-12-08T15:00:00Z"), l("r", "retard", "2026-12-01T10:00:00Z"),
+    ]).map((x) => x.fu.id);
+    expect(tri).toEqual(["r", "a", "d", "v1", "v2"]);
   });
 });

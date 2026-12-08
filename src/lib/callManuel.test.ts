@@ -55,6 +55,7 @@ describe("calls ajoutés à la main", () => {
   it("exige une date de relance pour un follow-up", () => {
     expect(verifierSaisie({ ...base, statut: "follow_up" }, maintenant)).toMatch(/relance/);
     expect(verifierSaisie({ ...base, statut: "follow_up", followUpLe: "2026-12-06" }, maintenant)).toMatch(/relance/);
-    expect(verifierSaisie({ ...base, statut: "follow_up", followUpLe: "2026-12-07" }, maintenant)).toBeNull();
+    expect(verifierSaisie({ ...base, statut: "follow_up", followUpLe: "2026-12-07" }, maintenant)).toMatch(/heure/);
+    expect(verifierSaisie({ ...base, statut: "follow_up", followUpLe: "2026-12-07", followUpHeure: "18:00" }, maintenant)).toBeNull();
   });
 });

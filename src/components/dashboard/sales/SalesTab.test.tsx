@@ -34,6 +34,7 @@ const donnees = {
   setters: [{ user_id: "s1", full_name: "Setter B", nb_appeles: 50, nb_inscrits: 20, nb_calls: 2 }],
 };
 
+vi.mock("./StatsFollowUps", () => ({ default: () => null }));
 vi.mock("@/hooks/useSalesDashboard", () => ({
   useSalesDashboard: (f: unknown) => ({ data: f ? donnees : undefined, isLoading: false, isError: false, error: null }),
 }));

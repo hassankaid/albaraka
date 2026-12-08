@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BadgeFollowUp } from "@/components/leads/FollowUp";
+import { dateHeureParis } from "@/lib/followUps";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAllQuery } from "@/lib/fetchAllRows";
 import { useAuth } from "@/hooks/useAuth";
@@ -381,7 +382,7 @@ export default function Leads() {
   // Lead publicitaire : d'après son canal (géré en base) ; l'ancienne liste en dur sert le temps du chargement.
   const leadAds = useCallback((l: LeadEnriched) => (canaux ? estAds(l, canaux) : isAdsSource(l.source)), [canaux]);
   const [search, setSearch] = useState(qParam ?? "");
-  const [followUps, setFollowUps] = useState<Map<string, { le: string; motif: string | null }>>(new Map());
+  const [followUps, setFollowUps] = useState<Map<string, { le: string; motif: string | null; heure?: string | null }>>(new Map());
   useEffect(() => {
     if (!qParam) return;
     setSearch(qParam);
@@ -445,8 +446,14 @@ export default function Leads() {
       .from("leads")
       .select("id, follow_up_le, follow_up_motif")
       .eq("status", "follow_up");
+    // Heure du follow-up ouvert (08/12/2026)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- table follow_ups (08/12/2026) absente des types générés
+    const { data: ouverts } = await (supabase as any)
+      .from("follow_ups").select("lead_id, prevu_le, heure_precisee").eq("statut", "a_faire").not("lead_id", "is", null);
+    const heures = new Map(((ouverts || []) as { lead_id: string; prevu_le: string | null; heure_precisee: boolean }[])
+      .filter((o) => o.prevu_le && o.heure_precisee).map((o) => [o.lead_id, dateHeureParis(o.prevu_le!).heure]));
     setFollowUps(new Map(((fus || []) as { id: string; follow_up_le: string; follow_up_motif: string | null }[])
-      .map((f) => [f.id, { le: f.follow_up_le, motif: f.follow_up_motif }])));
+      .map((f) => [f.id, { le: f.follow_up_le, motif: f.follow_up_motif, heure: heures.get(f.id) ?? null }])));
 
     // Fetch de l'index des contacts à fiches multiples (RPC scopée, bypasse
     // RLS uniquement pour count + date/statut/setter). Permet aux collab
@@ -1728,7 +1735,7 @@ export default function Leads() {
                       <div className="flex flex-col items-start gap-1">
                         <StatutLead lead={lead} className="text-[10px]" />
                         {lead.status === "follow_up" && (
-                          <BadgeFollowUp le={followUps.get(lead.id!)?.le} motif={followUps.get(lead.id!)?.motif} />
+                          <BadgeFollowUp le={followUps.get(lead.id!)?.le} heure={followUps.get(lead.id!)?.heure} motif={followUps.get(lead.id!)?.motif} />
                         )}
                         {lead.contact_deja_perdu_dm && !estStatutDm(lead.status) && (
                           <span

@@ -16,9 +16,11 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertTriangle, Loader2, Search, UserPlus, X } from "lucide-react";
 import { formatDateTime } from "@/lib/formatDate";
+import ChampsDateHeure from "@/components/followups/ChampsDateHeure";
+import { heureDeBase } from "@/lib/followUps";
 import { CALL_STATUS_LABELS, STATUS_LIST } from "@/components/calls/ProcessCallModal";
 import {
-  grouperClosers, verifierSaisie, versChampDate, versChampDateHeure,
+  grouperClosers, verifierSaisie, versChampDateHeure,
   type AgendaCallManuel, type CloserCallManuel,
 } from "@/lib/callManuel";
 
@@ -67,6 +69,7 @@ export default function AjouterCallManuel({ open, onClose, onCree, onOuvrirCall 
   const [closer, setCloser] = useState("");
   const [statut, setStatut] = useState("planifie");
   const [followUpLe, setFollowUpLe] = useState("");
+  const [followUpHeure, setFollowUpHeure] = useState("");
   const [note, setNote] = useState("");
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -77,7 +80,7 @@ export default function AjouterCallManuel({ open, onClose, onCree, onOuvrirCall 
     if (!open) return;
     setRecherche(""); setRechercheDiff(""); setProspect(null); setNouveau(null);
     setAgenda(""); setQuand(versChampDateHeure(new Date())); setCloser(profile?.id ?? "");
-    setStatut("planifie"); setFollowUpLe(""); setNote(""); setErreur(null); setDoublons(null);
+    setStatut("planifie"); setFollowUpLe(""); setFollowUpHeure(""); setNote(""); setErreur(null); setDoublons(null);
   }, [open, profile?.id]);
 
   // Recherche différée (300 ms)
@@ -122,7 +125,7 @@ export default function AjouterCallManuel({ open, onClose, onCree, onOuvrirCall 
   const groupes = useMemo(() => grouperClosers(closers ?? [], agendaChoisi), [closers, agendaChoisi]);
 
   const envoyer = async (forcer: boolean) => {
-    const probleme = verifierSaisie({ contactId: prospect?.id ?? null, nouveau, agenda, quand, closer, statut, followUpLe });
+    const probleme = verifierSaisie({ contactId: prospect?.id ?? null, nouveau, agenda, quand, closer, statut, followUpLe, followUpHeure });
     if (probleme) { setErreur(probleme); return; }
     setErreur(null);
     setEnvoi(true);
@@ -141,10 +144,15 @@ export default function AjouterCallManuel({ open, onClose, onCree, onOuvrirCall 
         p_forcer: forcer,
       });
       if (error) throw error;
-      const r = data as { cree: boolean; doublons?: Doublon[]; lead_cree?: boolean };
+      const r = data as { cree: boolean; doublons?: Doublon[]; lead_cree?: boolean; call_id?: string };
       if (!r.cree) {
         setDoublons(r.doublons ?? []);
         return;
+      }
+      // Follow-up (08/12/2026) : la base le crée à la date choisie ; on y ajoute l'heure
+      if (statut === "follow_up" && r.call_id && followUpHeure) {
+        const { data: fu } = await db.from("follow_ups").select("id").eq("call_id", r.call_id).eq("statut", "a_faire").maybeSingle();
+        if (fu?.id) await db.rpc("dater_follow_up", { p_id: fu.id, p_le: followUpLe, p_heure: followUpHeure });
       }
       const nomCloser = closers?.find((c) => c.id === closer)?.full_name;
       toast({
@@ -332,10 +340,8 @@ export default function AjouterCallManuel({ open, onClose, onCree, onOuvrirCall 
                 </SelectContent>
               </Select>
               {statut === "follow_up" && (
-                <div className="space-y-1">
-                  <Label className="text-xs">Date de relance</Label>
-                  <Input type="date" min={versChampDate(new Date())} value={followUpLe} onChange={(e) => setFollowUpLe(e.target.value)} />
-                </div>
+                <ChampsDateHeure date={followUpLe} heure={followUpHeure} onDate={setFollowUpLe} onHeure={setFollowUpHeure}
+                  base={heureDeBase(null, false)} idPrefixe="fu-manuel" />
               )}
               {statut === "close" && (
                 <p className="text-[11px] text-muted-foreground">

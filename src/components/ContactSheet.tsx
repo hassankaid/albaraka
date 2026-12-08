@@ -8,11 +8,12 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Card, CardContent } from "@/components/ui/card";
 import { RefreshCw, UserCheck, MessageSquare, UserPlus, Sparkles, PhoneCall, CalendarClock, Pencil, MoveRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { aujourdhuiParis } from "@/lib/leadConfig";
 import { dateCourte } from "@/components/leads/FollowUp";
+import ChampsDateHeure from "@/components/followups/ChampsDateHeure";
+import FollowUpEnCours from "@/components/followups/FollowUpEnCours";
+import { estAVenir, heureDeBase } from "@/lib/followUps";
 import { formatDateTime, formatDateOnly } from "@/lib/formatDate";
 import { QUIZ_QUESTIONS } from "@/lib/leadScoring";
 import { BlocPriorite, type ScoringAffiche } from "@/components/leads/BlocPriorite";
@@ -112,6 +113,7 @@ export default function ContactSheet({
   const [dernierLeadId, setDernierLeadId] = useState<string | null>(null);
   const [suiviOuvert, setSuiviOuvert] = useState(false);
   const [suiviLe, setSuiviLe] = useState("");
+  const [suiviHeure, setSuiviHeure] = useState("");
   const [suiviNote, setSuiviNote] = useState("");
   const [suiviEnvoi, setSuiviEnvoi] = useState(false);
   const estCloser = authProfile?.role === "ceo" || authProfile?.role === "collaborateur";
@@ -283,7 +285,7 @@ export default function ContactSheet({
                     </p>
                   )}
                   {estCloser && dernierLeadId && (
-                    <Button size="sm" variant="outline" className="mt-2 h-7 text-xs" onClick={() => { setSuiviLe(""); setSuiviNote(""); setSuiviOuvert(true); }}>
+                    <Button size="sm" variant="outline" className="mt-2 h-7 text-xs" onClick={() => { setSuiviLe(""); setSuiviHeure(""); setSuiviNote(""); setSuiviOuvert(true); }}>
                       <CalendarClock className="h-3.5 w-3.5 mr-1" /> Ajouter à mes follow-up
                     </Button>
                   )}
@@ -295,14 +297,11 @@ export default function ContactSheet({
                 <DialogHeader>
                   <DialogTitle>Ajouter à mes follow-up</DialogTitle>
                   <DialogDescription>
-                    Pour un lead transmis sans RDV booké. Il apparaît dans « Mes follow-up » à cette date, et tu es prévenu le matin même. Le setter qui le suivait est informé.
+                    Pour un lead transmis sans RDV booké. Il apparaît dans « Mes follow-up » : rappel le matin même et 15 minutes avant l'heure. Le setter qui le suivait est informé.
                   </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium" htmlFor="suivi-le">Date de relance</label>
-                    <Input id="suivi-le" type="date" className="block w-full min-w-0 appearance-none text-left" min={aujourdhuiParis()} value={suiviLe} onChange={(e) => setSuiviLe(e.target.value)} />
-                  </div>
+                  <ChampsDateHeure date={suiviLe} heure={suiviHeure} onDate={setSuiviLe} onHeure={setSuiviHeure} base={heureDeBase(null, false)} idPrefixe="suivi" />
                   <div className="space-y-1">
                     <label className="text-xs font-medium" htmlFor="suivi-note">Note</label>
                     <Textarea id="suivi-note" rows={3} placeholder="Ex. : paie le 30, prêt à payer en une fois" value={suiviNote} onChange={(e) => setSuiviNote(e.target.value)} />
@@ -311,13 +310,17 @@ export default function ContactSheet({
                 <DialogFooter>
                   <Button variant="outline" onClick={() => setSuiviOuvert(false)}>Annuler</Button>
                   <Button
-                    disabled={!suiviLe || suiviEnvoi}
+                    disabled={!suiviLe || !suiviHeure || suiviEnvoi}
                     onClick={async () => {
+                      if (!estAVenir(suiviLe, suiviHeure)) {
+                        toast({ title: "Date passée", description: "Choisis une date et une heure à venir.", variant: "destructive" });
+                        return;
+                      }
                       setSuiviEnvoi(true);
-                      const { error } = await (supabase as any).rpc("ajouter_suivi_closer", { p_lead_id: dernierLeadId, p_le: suiviLe, p_note: suiviNote || null });
+                      const { error } = await (supabase as any).rpc("ajouter_suivi_closer", { p_lead_id: dernierLeadId, p_le: suiviLe, p_note: suiviNote || null, p_heure: suiviHeure });
                       setSuiviEnvoi(false);
-                      if (error) { toast({ title: "Erreur", description: error.message, variant: "destructive" }); return; }
-                      toast({ title: "Ajouté à tes follow-up", description: `Relance le ${dateCourte(suiviLe)}.` });
+                      if (error) { toast({ title: "Impossible d'ajouter le follow-up", description: error.message, variant: "destructive" }); return; }
+                      toast({ title: "Ajouté à tes follow-up", description: `Relance le ${dateCourte(suiviLe)} à ${suiviHeure.replace(":", "h")}.` });
                       setSuiviOuvert(false);
                       fetchData();
                     }}
@@ -329,6 +332,12 @@ export default function ContactSheet({
             </Dialog>
 
             <div className="border-b border-border" />
+
+            {/* Follow-up en cours et précédents de la personne (08/12/2026) */}
+            <div className="pt-4 empty:hidden" data-testid="fiche-contact-follow-ups">
+              <FollowUpEnCours personne={contact.id} nom={contact.full_name || undefined}
+                peutAgir={(fu) => fu.responsable_id === authProfile?.id || authProfile?.role === "ceo"} onChange={fetchData} />
+            </div>
 
             {/* Réponses au formulaire de réservation (post-conférence), comme dans la fenêtre du call :
                 demandé par Sidali le 06/12/2026, le petit œil de « Mes calls » ouvre cette fiche. */}

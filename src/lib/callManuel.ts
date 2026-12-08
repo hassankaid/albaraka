@@ -64,6 +64,8 @@ export interface SaisieCallManuel {
   closer: string;
   statut: string;
   followUpLe: string;
+  /** Heure du follow-up (08/12/2026). */
+  followUpHeure?: string;
 }
 
 /** Premier problème bloquant de la saisie, ou null si elle peut partir. */
@@ -84,6 +86,9 @@ export function verifierSaisie(s: SaisieCallManuel, maintenant: Date = new Date(
   }
   if (s.statut === "follow_up" && (!s.followUpLe || s.followUpLe < versChampDate(maintenant))) {
     return "Choisis une date de relance (aujourd'hui ou plus tard).";
+  }
+  if (s.statut === "follow_up" && !s.followUpHeure) {
+    return "Choisis l'heure du follow-up.";
   }
   return null;
 }
