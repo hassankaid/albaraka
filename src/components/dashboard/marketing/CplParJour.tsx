@@ -1,8 +1,8 @@
 // Coût par lead jour par jour et par plateforme, sur la période d'une conférence
 // (demande de Sidali, 08/12/2026) : voir l'évolution sans attendre la fin de la semaine.
 //
-// Chaque plateforme est comptée sur SES jours : Snap découpe à l'heure de Dubaï, Meta et
-// Google à l'heure de Paris. La dépense du dimanche est partagée entre les deux
+// Chaque plateforme est comptée sur SES jours : Snap et Google découpent à l'heure de Dubaï,
+// Meta à l'heure de Paris. La dépense du dimanche est partagée entre les deux
 // conférences au prorata des leads de la journée (marketing_cpl_jours).
 import { useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -146,7 +146,7 @@ export default function CplParJour({ conference, mentionDepenses }: { conference
                   {fmtNombre(t.enAttente)} lead{t.enAttente > 1 ? "s" : ""} en attente : leur dépense n'arrive que le lendemain matin, ils ne comptent pas encore dans le coût par lead.
                 </li>
               )}
-              <li>Snap compte ses journées à l'heure de Dubaï (de 21 h à 21 h, heure de Paris, en hiver) : ses leads sont comptés sur les mêmes journées.</li>
+              <li>Snap et Google Ads comptent leurs journées à l'heure de Dubaï (de 21 h à 21 h, heure de Paris, en hiver), Meta à l'heure de Paris : les leads de chaque plateforme sont comptés sur les mêmes journées que sa dépense.</li>
               <li>La dépense du dimanche est partagée entre les deux conférences, au prorata des leads de la journée : avant et après le début de la conférence.</li>
             </ul>
           </>
