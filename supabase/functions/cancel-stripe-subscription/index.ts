@@ -8,9 +8,12 @@
 //             invoices_voided: string[], invoices_deleted: string[], invoice_errors: string[] }
 //
 // DEUX USAGES, DEUX PERIMETRES.
-//   - Replan (ReschedulePaymentsModal, arret_definitif absent) : seules les
-//     mensualites pending sont reprises dans le nouveau plan ; une mensualite
-//     en retard reste due et sa facture Stripe n'est pas touchee.
+//   - Replan (ReschedulePaymentsModal, arret_definitif absent) : les
+//     mensualites pending ET en retard sont reprises dans le nouveau plan, et
+//     les factures ouvertes de l'ancien abonnement sont annulees. Jusqu'au
+//     09/12/2026 une mensualite en retard restait « due » sur une facture que
+//     Stripe ne relance plus une fois l'abonnement annule : 500 EUR n'auraient
+//     jamais ete preleves sur une vente replanifiee le 08/12.
 //   - Arret definitif (« Stopper les prelevements », « Perdu » sur la page
 //     Paiements) : les mensualites en retard passent aussi en 'lost', et les
 //     factures ouvertes de l'abonnement sont annulees. Sans cela, Stripe
@@ -111,7 +114,7 @@ function cleStripe(mode: "live" | "test"): string {
   return mode === "test" ? STRIPE_SECRET_KEY_TEST : STRIPE_SECRET_KEY_LIVE;
 }
 
-// Arret definitif : annuler l'abonnement ne solde pas ses factures deja emises.
+// Replan ou arret definitif : annuler l'abonnement ne solde pas ses factures deja emises.
 // Elles restent ouvertes, donc relancables et comptees comme impayees. On annule
 // (void) les factures ouvertes et on supprime les brouillons. Une facture payee
 // n'est jamais touchee : Stripe refuse de toute facon de la voider.
@@ -198,9 +201,10 @@ serve(async (req) => {
     const saleId = body?.sale_id as string | undefined;
     if (!saleId) return json({ error: "sale_id_required" }, 400);
     const arretDefinitif = body?.arret_definitif === true;
-    // Replan : seules les pending sont reprises. Arret definitif : les
-    // mensualites en retard aussi, leur facture Stripe etant encore relancee.
-    const statutsVises = arretDefinitif ? ["pending", "late"] : ["pending"];
+    // Replan comme arret definitif : les mensualites en retard aussi. Une fois
+    // l'abonnement annule, Stripe ne relance plus leur facture : en replan,
+    // elles font partie du nouveau plan (voir l'en-tete).
+    const statutsVises = ["pending", "late"];
 
     // ── Récupère les payments de la vente ──
     const { data: payments, error: paymentsErr } = await supabase
@@ -239,17 +243,11 @@ serve(async (req) => {
 
     if (subscriptionIds.length === 1) {
       subId = subscriptionIds[0];
-    } else if (subscriptionIds.length > 1 && arretDefinitif) {
-      // Arrêt définitif : une mensualité en retard peut porter l'ANCIEN
+    } else if (subscriptionIds.length > 1) {
+      // Une mensualité en retard peut porter l'ANCIEN
       // abonnement, trigger-installment-now et repair-sale-subscription ne
       // rattachant que les pending au nouveau. On les arrête tous (plus bas).
       subId = subscriptionIds[0];
-    } else if (subscriptionIds.length > 1) {
-      return json({
-        error: "multiple_subscriptions",
-        message: "Plusieurs subscriptions distinctes attachées aux pending. Inattendu.",
-        subscriptions: subscriptionIds,
-      }, 400);
     } else {
       // Pas de sub_id sur les pending. Deux scénarios :
       //   1. Vente Systeme.io legacy → fallback par email
@@ -292,7 +290,7 @@ serve(async (req) => {
     }
 
     // ── Annule la subscription Stripe (si on en a une) ──
-    // Plusieurs abonnements seulement en arrêt définitif (voir plus haut).
+    // Plusieurs abonnements possibles (voir plus haut).
     const aAnnuler = subscriptionIds.length > 1 ? subscriptionIds : (subId ? [subId] : []);
     const annulees: { id: string; mode: "live" | "test" }[] = [];
     let cancelMode: "live" | "test" | null = stripeMode;
@@ -314,11 +312,13 @@ serve(async (req) => {
       }
     }
 
-    // ── Arrêt définitif : solde les factures encore ouvertes des abonnements ──
+    // ── Solde les factures encore ouvertes des abonnements (replan ou arrêt) ──
     // Aussi quand l'abonnement était déjà annulé : c'est précisément le cas où
-    // une facture a pu rester ouverte derrière lui.
+    // une facture a pu rester ouverte derrière lui. En replan, sa mensualité est
+    // reprise dans le nouveau plan : la laisser ouverte permettrait de la payer
+    // deux fois.
     const factures = { voided: [] as string[], deleted: [] as string[], errors: [] as string[] };
-    if (arretDefinitif) {
+    {
       for (const { id, mode } of annulees) {
         const r = await solderFacturesOuvertes(cleStripe(mode), id);
         factures.voided.push(...r.voided);
@@ -340,6 +340,7 @@ serve(async (req) => {
       `(CEO ${user.email})`,
       `Source: ${sourceLabel}`,
       cancelMode ? `Mode: ${cancelMode}` : null,
+      arretDefinitif ? "Arrêt définitif" : "Replanification",
       factures.voided.length ? `Facture(s) ouverte(s) annulée(s) : ${factures.voided.join(", ")}` : null,
       factures.errors.length ? `Facture(s) NON annulée(s) : ${factures.errors.join(" | ")}` : null,
     ].filter(Boolean);

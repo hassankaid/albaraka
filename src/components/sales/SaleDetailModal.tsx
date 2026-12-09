@@ -434,10 +434,12 @@ export default function SaleDetailModal({
 
   // ─── Replanification du plan de paiement ───────────────────────────
   // On considère comme "à reprogrammer" tous les paiements non encore encaissés :
-  // pending (pas encore prélevés) + lost (annulés via Stop, mais on peut les
+  // pending (pas encore prélevés) + late (prélèvement refusé : une fois
+  // l'ancien abonnement arrêté, Stripe ne le relance plus, il doit faire partie
+  // du nouveau plan — 09/12/2026) + lost (annulés via Stop, mais on peut les
   // reprogrammer en cas de renégociation avec le client). Les paid restent acquis.
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
-  const unsettledPayments = payments.filter((p) => p.status === "pending" || p.status === "lost");
+  const unsettledPayments = payments.filter((p) => ["pending", "late", "lost"].includes(p.status));
   const totalUnsettled = unsettledPayments.reduce((s, p) => s + Number(p.amount), 0);
   // Bouton visible dès qu'il reste à payer quelque chose
   const canReschedule = totalUnsettled > 0.01;
