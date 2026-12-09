@@ -1,7 +1,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // cancel-stripe-subscription
-// Annule une subscription Stripe attachée à une vente, et marque les paiements
-// pending de cette vente comme 'lost'. Réservé au CEO.
+// Annule une subscription Stripe attachée à une vente. En arrêt définitif, ses
+// échéances non payées et la vente passent en 'lost' (ce qui coupe les accès de
+// l'élève) ; en replanification, non. Réservé au CEO.
 //
 // Body : { sale_id: string, arret_definitif?: boolean }
 // Returns : { ok: true, subscription_id, cancelled_at, payments_marked_lost: number,
@@ -346,18 +347,26 @@ serve(async (req) => {
     ].filter(Boolean);
     const note = noteParts.join(". ") + ".";
 
+    // Replanification : ni les échéances ni la vente ne passent en « perdu ».
+    // Une vente perdue déclenche la coupure de tous les accès de l'élève
+    // (sales_couper_acces_si_perdu), que rien ne rouvre quand le nouveau plan
+    // remet la vente « en cours » : deux élèves à jour ont perdu leur accès
+    // ainsi (20/11 et 08/12/2026). L'outil supprime ces échéances juste après
+    // pour créer les nouvelles ; on n'y laisse que la trace de l'arrêt.
     const { error: updErr, count } = await supabase
       .from("payments")
       .update({
-        status: "lost",
+        ...(arretDefinitif ? { status: "lost" } : {}),
         notes: note,
         updated_at: cancelledAtIso,
       }, { count: "exact" })
       .in("id", pendingPaymentIds);
     if (updErr) throw updErr;
 
-    // ── Met à jour le payment_status de la vente ──
-    await supabase.from("sales").update({ payment_status: "lost" }).eq("id", saleId);
+    // ── Met à jour le payment_status de la vente (arrêt définitif seulement) ──
+    if (arretDefinitif) {
+      await supabase.from("sales").update({ payment_status: "lost" }).eq("id", saleId);
+    }
 
     return json({
       ok: true,

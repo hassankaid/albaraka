@@ -20,7 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Loader2, Search, Users, Trophy, ChevronRight } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
+import { format, formatDistanceToNow } from "date-fns";
 import { fr } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 
@@ -75,6 +75,8 @@ export default function AdminStudentTracking() {
   const [search, setSearch] = useState("");
   const [formationFilter, setFormationFilter] = useState<string>("all");
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
+  // Accès retiré (pass retiré, impayé…) : l'élève reste listé, avec une étiquette.
+  const [accesFilter, setAccesFilter] = useState<"tous" | "actif" | "retire">("tous");
   // Tri par defaut : la derniere CONNEXION, du plus recent au plus lointain.
   // C'est la question qu'on se pose en ouvrant cette page — qui est encore la.
   const [tri, setTri] = useState<CritereTri>("connexion");
@@ -95,14 +97,16 @@ export default function AdminStudentTracking() {
   // KPI du haut de page. Le CEO n'est pas un élève : ses inscriptions servent à
   // tester, il est donc retiré des compteurs (même règle que le catalogue
   // Training). Les compteurs portent sur tous les élèves, filtres ignorés.
+  // Les élèves dont l'accès est retiré n'y sont pas : ils ne suivent plus rien.
   const kpis = useMemo(() => {
-    const eleves = (students || []).filter((s) => s.role !== "ceo");
+    const eleves = (students || []).filter((s) => s.role !== "ceo" && !s.acces_retire_le);
     const parEtat = { active: 0, moderate: 0, inactive: 0, completed: 0 } as Record<Exclude<ActivityFilter, "all">, number>;
     eleves.forEach((s) => {
       const f = getActivityStatus(s).filter;
       if (f !== "all") parEtat[f] += 1;
     });
-    return { total: eleves.length, ...parEtat };
+    const retires = (students || []).filter((s) => s.role !== "ceo" && s.acces_retire_le).length;
+    return { total: eleves.length, retires, ...parEtat };
   }, [students]);
 
   // Filtered students
@@ -123,9 +127,11 @@ export default function AdminStudentTracking() {
       if (activityFilter !== "all") {
         if (getActivityStatus(s).filter !== activityFilter) return false;
       }
+      if (accesFilter === "actif" && s.acces_retire_le) return false;
+      if (accesFilter === "retire" && !s.acces_retire_le) return false;
       return true;
     });
-  }, [students, search, formationFilter, activityFilter]);
+  }, [students, search, formationFilter, activityFilter, accesFilter]);
 
   // Le tri s'applique APRES les filtres. La logique vit dans tri-eleves.ts
   // pour etre testable — le piege est le traitement des valeurs absentes.
@@ -158,7 +164,21 @@ export default function AdminStudentTracking() {
             <p className="mt-1 text-3xl font-bold font-heading text-foreground">
               {isLoading ? <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /> : kpis.total}
             </p>
-            <p className="text-xs text-muted-foreground">Inscrits à au moins une formation</p>
+            <p className="text-xs text-muted-foreground">
+              Avec au moins une formation ouverte
+              {kpis.retires > 0 && (
+                <>
+                  {" · "}
+                  <button
+                    type="button"
+                    onClick={() => setAccesFilter(accesFilter === "retire" ? "tous" : "retire")}
+                    className="underline underline-offset-2 hover:text-foreground"
+                  >
+                    {kpis.retires} accès retiré{kpis.retires > 1 ? "s" : ""}
+                  </button>
+                </>
+              )}
+            </p>
           </CardContent>
         </Card>
         {([
@@ -234,6 +254,17 @@ export default function AdminStudentTracking() {
             <SelectItem value="completed">🏆 Terminé</SelectItem>
           </SelectContent>
         </Select>
+
+        <Select value={accesFilter} onValueChange={(v) => setAccesFilter(v as "tous" | "actif" | "retire")}>
+          <SelectTrigger className="w-[170px]" data-testid="filtre-acces">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="tous">Tous les accès</SelectItem>
+            <SelectItem value="actif">Accès ouvert</SelectItem>
+            <SelectItem value="retire">Accès retiré</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {/* Loading */}
@@ -289,6 +320,11 @@ export default function AdminStudentTracking() {
                         {s.full_name || s.email}
                       </p>
                       <p className="text-xs text-muted-foreground truncate">{s.email}</p>
+                      {s.acces_retire_le && (
+                        <Badge variant="outline" className="mt-1 border-destructive/40 text-destructive text-[10px]" data-testid="badge-acces-retire">
+                          Accès retiré le {format(new Date(s.acces_retire_le), "dd/MM/yyyy")}
+                        </Badge>
+                      )}
                     </div>
                   </div>
 

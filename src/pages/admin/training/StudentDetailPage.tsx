@@ -156,6 +156,11 @@ export default function StudentDetailPage() {
         <h1 className="text-2xl font-bold font-heading">
           {detail.profile.full_name || detail.profile.email}
         </h1>
+        {detail.acces_retire_le && (
+          <p className="mt-1 inline-block rounded-md border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive" data-testid="acces-retire">
+            Accès retiré le {format(new Date(detail.acces_retire_le), "dd/MM/yyyy")} : il ne voit plus aucune formation. Progression conservée ci-dessous.
+          </p>
+        )}
         <p className="text-sm text-muted-foreground">
           {detail.profile.email} • Rôle : {detail.profile.role}
           {detail.profile.created_at && (
@@ -260,14 +265,16 @@ export default function StudentDetailPage() {
                         </p>
                       )}
                     </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="text-destructive hover:text-destructive shrink-0 h-8 w-8"
-                      onClick={() => setRevokeTarget({ id: f.enrollment_id, titre: f.titre })}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                    {!f.revoked_at && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="text-destructive hover:text-destructive shrink-0 h-8 w-8"
+                        onClick={() => setRevokeTarget({ id: f.enrollment_id, titre: f.titre })}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
                   </div>
                   <div className="space-y-1">
                     <Progress

@@ -26,6 +26,10 @@ export interface StudentSummary {
   /** La connexion au sens strict, conservée pour information. */
   derniere_connexion: string | null;
   sessions_ouvertes: number;
+  /** Date à laquelle l'élève a perdu son DERNIER accès (pass retiré, impayé…),
+   *  null s'il a encore au moins une formation ouverte. Il reste dans la liste
+   *  pour qu'on puisse le retrouver (demande de Sidali, 09/12/2026). */
+  acces_retire_le: string | null;
 }
 
 export interface StudentDetailFormation {
@@ -34,6 +38,8 @@ export interface StudentDetailFormation {
   titre: string;
   couleur: string | null;
   enrollment_id: string;
+  /** Inscription fermée (accès retiré) : affichée pour mémoire, sans action. */
+  revoked_at: string | null;
   enrollment: {
     granted_at: string;
     granted_by: string | null;
@@ -76,6 +82,32 @@ export interface StudentDetail {
   formations: StudentDetailFormation[];
   quizzes: StudentDetailQuiz[];
   last_activity_at: string | null;
+  acces_retire_le: string | null;
+}
+
+// ─── Inscriptions retenues pour un élève ─────────────────────
+
+/**
+ * Les inscriptions ouvertes si l'élève en a au moins une. Sinon (tous ses accès
+ * ont été retirés), la dernière inscription de chaque formation : il reste
+ * visible dans le suivi, avec sa progression, au lieu de disparaître.
+ */
+export function inscriptionsRetenues<T extends { formation_id: string; revoked_at: string | null }>(
+  liste: T[],
+): { retenues: T[]; acces_retire_le: string | null } {
+  const ouvertes = liste.filter((e) => !e.revoked_at);
+  if (ouvertes.length > 0 || liste.length === 0) return { retenues: ouvertes, acces_retire_le: null };
+  const parFormation = new Map<string, T>();
+  for (const e of liste) {
+    const deja = parFormation.get(e.formation_id);
+    if (!deja || String(e.revoked_at) > String(deja.revoked_at)) parFormation.set(e.formation_id, e);
+  }
+  const retenues = [...parFormation.values()];
+  const acces_retire_le = retenues.reduce<string | null>(
+    (max, e) => (!max || String(e.revoked_at) > max ? String(e.revoked_at) : max),
+    null,
+  );
+  return { retenues, acces_retire_le };
 }
 
 // ─── Lecture paginée ─────────────────────────────────────────
@@ -120,12 +152,12 @@ export function useStudentsList() {
       // approchent la limite de longueur des requêtes. On lit tout, puis on
       // filtre en mémoire.
 
-      // 1. Active enrollments
+      // 1. Inscriptions, fermées comprises : un élève dont tous les accès ont
+      //    été retirés reste dans la liste (voir inscriptionsRetenues).
       const enrollmentsList = await chargerTout((de, a) =>
         (supabase as any)
           .from("formation_enrollments")
-          .select("id, user_id, formation_id, formations(id, slug, titre)")
-          .is("revoked_at", null)
+          .select("id, user_id, formation_id, revoked_at, formations(id, slug, titre)")
           .order("id", { ascending: true })
           .range(de, a),
       );
@@ -204,7 +236,7 @@ export function useStudentsList() {
         connexionMap = new Map();
       }
       const result: StudentSummary[] = userIds.map((uid: string) => {
-        const userEnrolls = enrollmentsByUser.get(uid) || [];
+        const { retenues: userEnrolls, acces_retire_le } = inscriptionsRetenues(enrollmentsByUser.get(uid) || []);
         const formations = userEnrolls
           .map((e: any) => e.formations)
           .filter(Boolean)
@@ -280,6 +312,7 @@ export function useStudentsList() {
           derniere_presence: connexion.derniere_presence ?? null,
           derniere_connexion: connexion.derniere_connexion ?? null,
           sessions_ouvertes: Number(connexion.sessions_ouvertes ?? 0),
+          acces_retire_le,
         };
       });
 
@@ -310,13 +343,13 @@ export function useStudentDetail(userId: string | null) {
         .single();
       if (pErr) throw pErr;
 
-      // 2. Active enrollments + formations
-      const { data: enrollments, error: eErr } = await (supabase as any)
+      // 2. Inscriptions ouvertes (ou, si tout a été retiré, les dernières fermées)
+      const { data: toutesInscriptions, error: eErr } = await (supabase as any)
         .from("formation_enrollments")
-        .select("id, granted_at, granted_by, source, notes, formation_id, formations(id, slug, titre, couleur)")
-        .eq("user_id", userId)
-        .is("revoked_at", null);
+        .select("id, granted_at, granted_by, source, notes, revoked_at, formation_id, formations(id, slug, titre, couleur)")
+        .eq("user_id", userId);
       if (eErr) throw eErr;
+      const { retenues: enrollments, acces_retire_le } = inscriptionsRetenues(toutesInscriptions || []);
 
       const formationIds = (enrollments || []).map((e: any) => e.formation_id);
 
@@ -389,6 +422,7 @@ export function useStudentDetail(userId: string | null) {
           titre: f?.titre || "Formation",
           couleur: f?.couleur || null,
           enrollment_id: e.id,
+          revoked_at: e.revoked_at ?? null,
           enrollment: {
             granted_at: e.granted_at,
             granted_by: e.granted_by,
@@ -463,6 +497,7 @@ export function useStudentDetail(userId: string | null) {
         formations,
         quizzes,
         last_activity_at: lastActivity,
+        acces_retire_le,
       };
     },
     enabled: !!userId,
