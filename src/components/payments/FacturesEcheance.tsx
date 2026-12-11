@@ -4,21 +4,21 @@
 // mensualités du client ») et la fiche d'une vente (« Mes ventes ») :
 //   - échéance payée : sa facture FAC ;
 //   - échéance transmise au cabinet : sa facture REC (et sa FAC si payée depuis) ;
-//   - échéance impayée et échue, sans facture : « Recouvrement », qui crée la
-//     facture REC suivante, datée du jour de l'échéance, jamais envoyée au client.
+//   - échéance impayée et échue, sans facture : « Recouvrement », qui envoie le
+//     dossier au recouvrement (11/12/2026) : tout le restant dû regroupé en une
+//     échéance, UNE facture REC du total, puis l'Excel du cabinet.
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Archive, FileText, Loader2, Scale } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { formatDateOnly } from "@/lib/formatDate";
 import { peutPartirEnRecouvrement } from "@/lib/recouvrement";
+import EnvoyerRecouvrementDialog from "@/components/payments/EnvoyerRecouvrementDialog";
 import {
   telechargerFactureFAC,
   telechargerFactureREC,
   telechargerZipVente,
-  useCreerFactureRecouvrement,
   useFacturesDeVente,
   type FactureFAC,
   type FactureREC,
@@ -41,11 +41,14 @@ export function CelluleFacture({
   rec,
   fac,
   onAskRecouvrement,
+  dossierChezCabinet = false,
 }: {
   p: Pick<EcheanceFacturable, "status" | "due_date">;
   rec?: FactureREC;
   fac?: FactureFAC;
   onAskRecouvrement: () => void;
+  /** La vente a déjà une REC sur une échéance perdue : le restant dû est déjà chez le cabinet. */
+  dossierChezCabinet?: boolean;
 }) {
   const [enCours, setEnCours] = useState(false);
   const telecharger = async (f: () => Promise<void>) => {
@@ -58,7 +61,7 @@ export function CelluleFacture({
       setEnCours(false);
     }
   };
-  const recouvrable = !rec && !fac && peutPartirEnRecouvrement(p);
+  const recouvrable = !rec && !fac && !dossierChezCabinet && peutPartirEnRecouvrement(p);
 
   return (
     <div className="flex flex-col items-start gap-0.5" data-testid="cellule-facture">
@@ -94,7 +97,7 @@ export function CelluleFacture({
           size="sm"
           className="h-6 px-2 gap-1 text-[11px] border border-amber-500/30 text-amber-300 hover:bg-amber-500/10"
           onClick={onAskRecouvrement}
-          title="Créer la facture REC de cette échéance pour le cabinet d'avocats"
+          title="Envoyer au recouvrement : tout le restant dû en une facture REC, puis l'Excel du cabinet"
         >
           <Scale className="h-3 w-3" />
           Recouvrement
@@ -102,71 +105,6 @@ export function CelluleFacture({
       )}
       {!rec && !fac && !recouvrable && <span className="text-xs text-muted-foreground">—</span>}
     </div>
-  );
-}
-
-/** Confirmation, création de la facture REC, puis téléchargement. */
-export function ConfirmRecouvrementDialog({
-  echeance,
-  contactName,
-  onClose,
-}: {
-  echeance: EcheanceFacturable | null;
-  contactName: string;
-  onClose: () => void;
-}) {
-  const creer = useCreerFactureRecouvrement();
-
-  async function confirmer() {
-    if (!echeance) return;
-    try {
-      const f = await creer.mutateAsync(echeance.id);
-      toast({ title: `Facture ${f.numero} créée`, description: "Elle n'a pas été envoyée au client. Téléchargement en cours." });
-      onClose();
-      await telechargerFactureREC(f);
-    } catch (e) {
-      toast({ title: "Facture de recouvrement impossible", description: message(e), variant: "destructive" });
-    }
-  }
-
-  return (
-    <Dialog open={!!echeance} onOpenChange={(v) => !v && !creer.isPending && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Scale className="h-4 w-4" />
-            Envoyer en recouvrement
-          </DialogTitle>
-          <DialogDescription asChild>
-            <div className="space-y-2 text-sm">
-              {echeance && (
-                <p>
-                  Une facture <b>REC</b> va être créée pour l'échéance{" "}
-                  <b>
-                    {echeance.payment_number}/{echeance.total_payments}
-                  </b>{" "}
-                  de <b>{contactName}</b> : <b>{echeance.amount.toLocaleString("fr-FR")} €</b>, datée du{" "}
-                  <b>{formatDateOnly(echeance.due_date)}</b>.
-                </p>
-              )}
-              <p className="text-muted-foreground">
-                Elle prend le numéro suivant et ne sera pas envoyée au client. Une fois créée, elle ne peut plus être
-                annulée, et l'échéance ne peut plus être modifiée ni supprimée.
-              </p>
-            </div>
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={creer.isPending}>
-            Annuler
-          </Button>
-          <Button onClick={confirmer} disabled={creer.isPending} className="gap-1.5">
-            {creer.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Scale className="h-3.5 w-3.5" />}
-            Créer la facture REC
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
 
@@ -189,11 +127,12 @@ export function FacturesVenteSection({
   echeances: EcheanceFacturable[];
 }) {
   const { data, isLoading } = useFacturesDeVente(saleId);
-  const [confirm, setConfirm] = useState<EcheanceFacturable | null>(null);
+  const [envoi, setEnvoi] = useState(false);
   const [zip, setZip] = useState(false);
   const recs = [...(data?.recParEcheance.values() ?? [])];
   const facs = [...(data?.facParEcheance.values() ?? [])];
   const nbFactures = recs.length + facs.length;
+  const chezCabinet = echeances.some((p) => p.status === "lost" && data?.recParEcheance.has(p.id));
   const triees = [...echeances].sort((a, b) => a.payment_number - b.payment_number || a.due_date.localeCompare(b.due_date));
 
   async function toutTelecharger() {
@@ -242,7 +181,8 @@ export function FacturesVenteSection({
                   p={p}
                   rec={data?.recParEcheance.get(p.id)}
                   fac={data?.facParEcheance.get(p.id)}
-                  onAskRecouvrement={() => setConfirm(p)}
+                  onAskRecouvrement={() => setEnvoi(true)}
+                  dossierChezCabinet={chezCabinet}
                 />
               </div>
             );
@@ -252,7 +192,7 @@ export function FacturesVenteSection({
       <p className="text-[11px] text-muted-foreground">
         FAC : facture d'une échéance payée. REC : facture transmise au cabinet de recouvrement, jamais envoyée au client.
       </p>
-      <ConfirmRecouvrementDialog echeance={confirm} contactName={contactName} onClose={() => setConfirm(null)} />
+      <EnvoyerRecouvrementDialog saleId={saleId} contactName={contactName} open={envoi} onClose={() => setEnvoi(false)} />
     </div>
   );
 }

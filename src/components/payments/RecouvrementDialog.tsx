@@ -1,11 +1,17 @@
-// Liste des factures de recouvrement REC (09/10/2026) : téléchargement à
-// l'unité ou en ZIP, et fichier Excel au format du cabinet d'avocats.
+// Fenêtre « Recouvrement » de la page Paiements.
+//   - Dossiers (11/12/2026) : envoyer une vente perdue au recouvrement (restant dû
+//     regroupé, une REC du total, Excel du cabinet) et enregistrer ce que le
+//     cabinet récupère (voir DossiersRecouvrement).
+//   - Factures REC (09/10/2026) : téléchargement à l'unité ou en ZIP, et fichier
+//     Excel au format du cabinet d'avocats.
 import { useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import DossiersRecouvrement from "@/components/payments/DossiersRecouvrement";
 import { Download, FileSpreadsheet, Archive, Loader2, Scale } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { formatDateOnly } from "@/lib/formatDate";
@@ -89,14 +95,23 @@ export default function RecouvrementDialog({ open, onClose }: { open: boolean; o
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Scale className="h-4 w-4" />
-            Factures de recouvrement
+            Recouvrement
           </DialogTitle>
           <DialogDescription className="text-xs">
-            Une facture REC par échéance transmise au cabinet, datée du jour de l'échéance, jamais envoyée au client.
-            On en crée une depuis « Voir toutes les mensualités du client ».
+            Un dossier par client : tout le restant dû part au cabinet dans une seule facture REC, datée de la première
+            échéance impayée, jamais envoyée au client.
           </DialogDescription>
         </DialogHeader>
 
+        <Tabs defaultValue="dossiers" className="flex min-h-0 flex-1 flex-col">
+          <TabsList className="self-start">
+            <TabsTrigger value="dossiers">Dossiers</TabsTrigger>
+            <TabsTrigger value="factures">Factures REC ({factures.length})</TabsTrigger>
+          </TabsList>
+          <TabsContent value="dossiers" className="min-h-0 flex-1 overflow-hidden">
+            <DossiersRecouvrement open={open} />
+          </TabsContent>
+          <TabsContent value="factures" className="flex min-h-0 flex-1 flex-col">
         <div className="flex-1 overflow-y-auto">
           {isLoading ? (
             <div className="flex justify-center py-12">
@@ -196,6 +211,8 @@ export default function RecouvrementDialog({ open, onClose }: { open: boolean; o
             </Button>
           </div>
         </DialogFooter>
+          </TabsContent>
+        </Tabs>
       </DialogContent>
     </Dialog>
   );

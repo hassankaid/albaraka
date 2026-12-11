@@ -23,9 +23,10 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CalendarIcon, Plus, Trash2, RefreshCw, AlertTriangle, Loader2, Save, X, Zap, Copy, ExternalLink, ArrowRight, Wrench, CheckCircle2 } from "lucide-react";
-import { useFacturesDeVente, type FactureFAC, type FactureREC } from "@/hooks/useRecouvrement";
-import { CelluleFacture, ConfirmRecouvrementDialog } from "@/components/payments/FacturesEcheance";
-import EcheanceRecupereeDialog from "@/components/payments/EcheanceRecupereeDialog";
+import { useFacturesDeVente, useRecuperationsDeVente, type FactureFAC, type FactureREC } from "@/hooks/useRecouvrement";
+import { CelluleFacture } from "@/components/payments/FacturesEcheance";
+import EnvoyerRecouvrementDialog from "@/components/payments/EnvoyerRecouvrementDialog";
+import RecuperationCabinetDialog from "@/components/payments/RecuperationCabinetDialog";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { formatDateOnly } from "@/lib/formatDate";
@@ -107,9 +108,11 @@ export default function PaymentScheduleModal({ open, onClose, saleId, contactNam
   const [addingRow, setAddingRow] = useState(false);
   // Recouvrement (09/10/2026) : factures REC et FAC de chaque échéance.
   const factures = useFacturesDeVente(open ? saleId : null);
-  const [confirmRec, setConfirmRec] = useState<SchedulePayment | null>(null);
+  // Recouvrement par dossier (11/12/2026) : envoi du restant dû, récupération du cabinet
+  const [envoiRec, setEnvoiRec] = useState(false);
+  const recuperations = useRecuperationsDeVente(open ? saleId : null);
   // Échéance perdue récupérée par le cabinet (01/12/2026)
-  const [recuperee, setRecuperee] = useState<SchedulePayment | null>(null);
+  const [recuperation, setRecuperation] = useState(false);
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ["schedule", saleId],
@@ -157,9 +160,12 @@ export default function PaymentScheduleModal({ open, onClose, saleId, contactNam
     const totalPlanned = paid + pendingLate + lost;
     // Échéance récupérée par le recouvrement : l'écart entre la facture REC et
     // le montant gardé (frais du cabinet, remboursement) n'est plus à planifier.
-    const fraisRecouvrement = all
-      .filter((p) => p.status === "paid")
+    const recups = recuperations.data ?? [];
+    const avecRecup = new Set(recups.map((r) => r.payment_id));
+    const fraisRecouvrement = recups.reduce((t, r) => t + r.frais, 0) + all
+      .filter((p) => p.status === "paid" && !avecRecup.has(p.id))
       .reduce((s, p) => {
+        // Ancien mode (01/12) : écart entre la facture REC et le montant gardé.
         const rec = factures.data?.recParEcheance.get(p.id);
         const ecart = rec ? Number(rec.montant) - p.amount : 0;
         return s + (ecart > 0 ? ecart : 0);
@@ -167,7 +173,7 @@ export default function PaymentScheduleModal({ open, onClose, saleId, contactNam
     const remaining = Math.round(((data?.total_amount_ht ?? 0) - paid - fraisRecouvrement) * 100) / 100;
     // « || 0 » : évite l'affichage « -0 € » quand tout est réglé.
     return { paid, pendingLate, lost, totalPlanned, remaining: remaining || 0, fraisRecouvrement: Math.round(fraisRecouvrement * 100) / 100 };
-  }, [data, factures.data]);
+  }, [data, factures.data, recuperations.data]);
 
   // Prochaine mensualité "déclenchable" : la première pending triée par due_date asc.
   // C'est la seule sur laquelle on autorise le bouton « Déclencher maintenant ».
@@ -462,8 +468,10 @@ export default function PaymentScheduleModal({ open, onClose, saleId, contactNam
                       onAskDelete={() => setConfirmDelete(p)}
                       rec={factures.data?.recParEcheance.get(p.id)}
                       fac={factures.data?.facParEcheance.get(p.id)}
-                      onAskRecouvrement={() => setConfirmRec(p)}
-                      onAskRecuperee={() => setRecuperee(p)}
+                      onAskRecouvrement={() => setEnvoiRec(true)}
+                      onAskRecuperee={() => setRecuperation(true)}
+                      dossierChezCabinet={(data?.payments ?? []).some((x) => x.status === "lost" && factures.data?.recParEcheance.has(x.id))}
+                      recuperee={(recuperations.data ?? []).some((r) => r.payment_id === p.id)}
                     />
                   ))}
                   {addingRow && (
@@ -485,13 +493,19 @@ export default function PaymentScheduleModal({ open, onClose, saleId, contactNam
       </Dialog>
 
       {/* Confirm delete */}
-      <ConfirmRecouvrementDialog echeance={confirmRec} contactName={contactName} onClose={() => setConfirmRec(null)} />
-      <EcheanceRecupereeDialog
-        echeance={recuperee}
-        rec={recuperee ? factures.data?.recParEcheance.get(recuperee.id) : undefined}
-        contactName={contactName}
-        onClose={() => setRecuperee(null)}
+      <EnvoyerRecouvrementDialog
+        saleId={saleId}
+        contactName={contactName ?? null}
+        open={envoiRec}
+        onClose={() => setEnvoiRec(false)}
         onDone={() => { refetch(); factures.refetch(); }}
+      />
+      <RecuperationCabinetDialog
+        saleId={saleId}
+        contactName={contactName ?? null}
+        open={recuperation}
+        onClose={() => setRecuperation(false)}
+        onDone={() => { refetch(); factures.refetch(); recuperations.refetch(); }}
       />
 
       <Dialog open={!!confirmDelete} onOpenChange={(v) => !v && setConfirmDelete(null)}>
@@ -691,6 +705,8 @@ function ScheduleRow({
   fac,
   onAskRecouvrement,
   onAskRecuperee,
+  dossierChezCabinet,
+  recuperee,
 }: {
   p: SchedulePayment;
   isNextTriggerable: boolean;
@@ -701,6 +717,9 @@ function ScheduleRow({
   fac?: FactureFAC;
   onAskRecouvrement: () => void;
   onAskRecuperee: () => void;
+  dossierChezCabinet: boolean;
+  /** Échéance payée par une récupération du cabinet (11/12/2026). */
+  recuperee: boolean;
 }) {
   const [editingDate, setEditingDate] = useState(false);
   const [editingAmount, setEditingAmount] = useState(false);
@@ -804,7 +823,7 @@ function ScheduleRow({
         <Badge variant="outline" className={`text-[10px] ${status.className}`}>
           {status.label}
         </Badge>
-        {isPaid && rec && (
+        {isPaid && (rec || recuperee) && (
           <Badge variant="outline" className="ml-1 text-[10px] bg-amber-500/10 text-amber-300 border-amber-500/30" title="Payée après recouvrement">
             Récupérée
           </Badge>
@@ -814,7 +833,7 @@ function ScheduleRow({
         {p.paid_at ? formatDateOnly(p.paid_at) : "—"}
       </TableCell>
       <TableCell>
-        <CelluleFacture p={p} rec={rec} fac={fac} onAskRecouvrement={onAskRecouvrement} />
+        <CelluleFacture p={p} rec={rec} fac={fac} onAskRecouvrement={onAskRecouvrement} dossierChezCabinet={dossierChezCabinet} />
       </TableCell>
       <TableCell className="text-right">
         <div className="flex items-center justify-end gap-1">
@@ -824,10 +843,10 @@ function ScheduleRow({
               size="sm"
               className="h-7 px-2 gap-1 text-xs text-emerald-300 hover:text-emerald-200 hover:bg-emerald-500/10 border border-emerald-500/30 rounded-md"
               onClick={onAskRecuperee}
-              title="Le cabinet a récupéré cette échéance : enregistrer l'encaissement"
+              title="Le cabinet a récupéré tout ou partie du restant dû : enregistrer l'encaissement"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
-              Récupérée
+              Récupération
             </Button>
           )}
           {isNextTriggerable && (

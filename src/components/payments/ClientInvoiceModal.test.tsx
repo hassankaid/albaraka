@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- maquettes Supabase */
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -11,12 +12,21 @@ vi.mock("@/hooks/useClientInvoice", () => ({
 }));
 let montantRec: number | null = 500;
 vi.mock("@/integrations/supabase/client", () => {
-  const chaine: any = {
-    select: () => chaine,
-    eq: () => chaine,
-    maybeSingle: async () => ({ data: montantRec == null ? null : { montant: montantRec }, error: null }),
+  const chaine = (table: string): any => {
+    const c: any = {
+      select: () => c,
+      eq: () => c,
+      order: () => c,
+      limit: () => c,
+      // Pas de récupération du cabinet dans ces cas : seule la REC répond.
+      maybeSingle: async () => ({
+        data: table === "factures_recouvrement" && montantRec != null ? { montant: montantRec } : null,
+        error: null,
+      }),
+    };
+    return c;
   };
-  return { supabase: { from: () => chaine } };
+  return { supabase: { from: (t: string) => chaine(t) } };
 });
 
 import ClientInvoiceModal from "./ClientInvoiceModal";

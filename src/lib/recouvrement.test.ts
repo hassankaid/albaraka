@@ -128,3 +128,21 @@ describe("la base", () => {
     expect(sql).not.toMatch(/insert into public\.factures_recouvrement \([^)]*\)\s*values\s*\('REC/i);
   });
 });
+
+describe("récupération du cabinet (11/12/2026)", () => {
+  it("propose 10 % en France et 15 % ailleurs", async () => {
+    const { tauxCabinet } = await import("./recouvrement");
+    expect(tauxCabinet("FRANCE")).toBe(10);
+    expect(tauxCabinet("france ")).toBe(10);
+    expect(tauxCabinet("BELGIQUE")).toBe(15);
+    expect(tauxCabinet("SUISSE")).toBe(15);
+    expect(tauxCabinet(null)).toBe(10);
+  });
+
+  it("calcule la part du cabinet et le net comme la base", async () => {
+    const { partCabinet } = await import("./recouvrement");
+    expect(partCabinet(100, 15)).toEqual({ frais: 15, net: 85 });
+    expect(partCabinet(55.56, 10)).toEqual({ frais: 5.56, net: 50 });
+    expect(partCabinet(1523.76, 10)).toEqual({ frais: 152.38, net: 1371.38 });
+  });
+});

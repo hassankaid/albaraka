@@ -57,6 +57,15 @@ export default function ClientInvoiceModal({
     queryKey: ["facture-rec-montant", paymentId],
     enabled: open && !!paymentId,
     queryFn: async () => {
+      // Récupération du cabinet (11/12/2026) : on facture le brut récupéré.
+      const { data: recup } = await (supabase as any)
+        .from("recouvrement_recuperations")
+        .select("montant_brut")
+        .eq("payment_id", paymentId)
+        .order("cree_le", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (recup?.montant_brut != null) return Number(recup.montant_brut);
       const { data } = await (supabase as any)
         .from("factures_recouvrement")
         .select("montant")

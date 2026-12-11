@@ -29,6 +29,11 @@ vi.mock("@/hooks/useRecouvrement", () => ({
   telechargerFactureREC: (f: unknown) => une(f),
 }));
 vi.mock("@/hooks/use-toast", () => ({ toast: vi.fn() }));
+// Onglet « Dossiers » (11/12/2026) : testé à part, neutralisé ici.
+vi.mock("@/components/payments/DossiersRecouvrement", () => ({ default: () => <div data-testid="dossiers-recouvrement" /> }));
+
+/** La liste des REC est dans l'onglet « Factures REC » (11/12/2026). */
+const ouvrirFactures = () => fireEvent.mouseDown(screen.getByRole("tab", { name: /Factures REC/ }));
 
 import RecouvrementDialog from "./RecouvrementDialog";
 
@@ -40,8 +45,14 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("la liste des factures REC", () => {
+  it("s'ouvre sur l'onglet Dossiers", () => {
+    render(<RecouvrementDialog open onClose={() => {}} />);
+    expect(screen.getByTestId("dossiers-recouvrement")).toBeTruthy();
+  });
+
   it("affiche chaque facture avec l'état ACTUEL de son échéance", () => {
     render(<RecouvrementDialog open onClose={() => {}} />);
+    ouvrirFactures();
     expect(screen.getAllByTestId("ligne-rec")).toHaveLength(2);
     expect(screen.getByText("REC0000001")).toBeTruthy();
     expect(screen.getByText("Impayée")).toBeTruthy();
@@ -51,6 +62,7 @@ describe("la liste des factures REC", () => {
 
   it("télécharge une facture, ou toutes en ZIP", async () => {
     render(<RecouvrementDialog open onClose={() => {}} />);
+    ouvrirFactures();
     fireEvent.click(screen.getByTitle("Télécharger REC0000022"));
     await waitFor(() => expect(une).toHaveBeenCalledWith(factures[1]));
     fireEvent.click(screen.getByText("Tout télécharger (ZIP)"));
@@ -60,12 +72,14 @@ describe("la liste des factures REC", () => {
 
   it("l'Excel du cabinet prend par défaut les factures pas encore transmises", async () => {
     render(<RecouvrementDialog open onClose={() => {}} />);
+    ouvrirFactures();
     fireEvent.click(screen.getByText("Excel du cabinet (non transmises)"));
     await waitFor(() => expect(exporter).toHaveBeenCalledWith([factures[1]]));
   });
 
   it("avec une sélection, ZIP et Excel ne portent que sur elle", async () => {
     render(<RecouvrementDialog open onClose={() => {}} />);
+    ouvrirFactures();
     fireEvent.click(screen.getByLabelText("Sélectionner REC0000001"));
     fireEvent.click(screen.getByText("Excel du cabinet (sélection)"));
     await waitFor(() => expect(exporter).toHaveBeenCalledWith([factures[0]]));
@@ -82,8 +96,11 @@ describe("l'échéancier du client et la fiche de vente", () => {
   const vente = lire("src/components/sales/SaleDetailModal.tsx");
 
   it("propose le recouvrement seulement sur une échéance impayée et échue, sans facture", () => {
-    expect(cellule).toContain("const recouvrable = !rec && !fac && peutPartirEnRecouvrement(p);");
-    expect(modal).toContain("<CelluleFacture p={p} rec={rec} fac={fac} onAskRecouvrement={onAskRecouvrement} />");
+    // Plus de bouton quand le restant dû est déjà chez le cabinet (11/12/2026).
+    expect(cellule).toContain("const recouvrable = !rec && !fac && !dossierChezCabinet && peutPartirEnRecouvrement(p);");
+    expect(modal).toContain("<CelluleFacture p={p} rec={rec} fac={fac} onAskRecouvrement={onAskRecouvrement} dossierChezCabinet={dossierChezCabinet} />");
+    expect(modal).toContain("<EnvoyerRecouvrementDialog");
+    expect(modal).toContain("<RecuperationCabinetDialog");
   });
 
   it("la fiche de vente (« Mes ventes ») montre les factures au CEO et fige les échéances REC", () => {

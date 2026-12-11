@@ -430,7 +430,15 @@ Deno.serve(async (req) => {
     // reprend le montant de la facture REC (montant d'origine de l'échéance).
     const { data: rec } = await supabase.from("factures_recouvrement")
       .select("montant").eq("payment_id", payment_id).maybeSingle();
-    const montantFacture = rec?.montant != null ? Number(rec.montant) : Number(payment.amount);
+    // Récupération du cabinet (11/12/2026) : le client a réglé le montant BRUT
+    // récupéré par le cabinet ; payments.amount n'en garde que le net (base des
+    // commissions). C'est ce brut qu'on facture, partiel ou soldé.
+    const { data: recup } = await supabase.from("recouvrement_recuperations")
+      .select("montant_brut").eq("payment_id", payment_id)
+      .order("cree_le", { ascending: false }).limit(1).maybeSingle();
+    const montantFacture = recup?.montant_brut != null
+      ? Number(recup.montant_brut)
+      : rec?.montant != null ? Number(rec.montant) : Number(payment.amount);
     const contactId = contact?.id || sale?.contact_id || payment.contact_id;
     const saleId = sale?.id || payment.sale_id;
 

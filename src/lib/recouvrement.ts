@@ -261,3 +261,21 @@ export function peutPartirEnRecouvrement(p: { status: string; due_date: string }
   const jour = aujourdhui.toISOString().slice(0, 10);
   return p.due_date.slice(0, 10) <= jour;
 }
+
+// ─── Recouvrement par dossier (11/12/2026) ─────────────────────────────────
+// Décisions de Sidali : le cabinet garde 10 % en France, 15 % ailleurs ; la
+// facture client est faite sur le brut récupéré, les commissions sur le net.
+
+/** Part du cabinet proposée selon le pays du client (modifiable à l'écran). */
+export function tauxCabinet(pays: string | null | undefined): 10 | 15 {
+  const p = (pays ?? "").trim().toUpperCase();
+  if (!p) return 10;
+  return p === "FRANCE" || p === "FR" ? 10 : 15;
+}
+
+/** Même calcul que la base (enregistrer_recuperation_cabinet), arrondi au centime. */
+export function partCabinet(brut: number, taux: number): { frais: number; net: number } {
+  const b = Math.round(brut * 100) / 100;
+  const frais = Math.round(b * taux) / 100;
+  return { frais, net: Math.round((b - frais) * 100) / 100 };
+}
