@@ -45,8 +45,9 @@ export function SaisieQuestionnaire({
       toast.error(error.message.replace(/^[a-z_]+: /, ""));
       return;
     }
-    const r = (data ?? [])[0] as { score: number; priorite: Priorite } | undefined;
-    toast.success(r ? `Priorité ${r.priorite} — ${PRIORITE_LABELS[r.priorite]} (${r.score}/100)` : "Réponses enregistrées");
+    // La note n'est renvoyée qu'au CEO, à l'agence et aux coachs (11/12/2026).
+    const r = (data ?? [])[0] as { score: number | null; priorite: Priorite | null } | undefined;
+    toast.success(r?.priorite ? `Priorité ${r.priorite} — ${PRIORITE_LABELS[r.priorite]} (${r.score}/100)` : "Réponses enregistrées");
     onOpenChange(false);
     onSaisi();
   }

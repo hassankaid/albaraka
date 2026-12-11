@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comparerOrdreAppel, infosScoring, meilleurProfil, repartition, reponsesCles } from "./leadScoring";
+import { comparerFileArrivee, comparerOrdreAppel, infosScoring, meilleurProfil, peutVoirScoring, questionnaireComplet, repartition, reponsesCles } from "./leadScoring";
 
 describe("score /100 : affichage", () => {
   it("résume la situation pro et le budget", () => {
@@ -77,5 +77,36 @@ describe("simulation de grille", () => {
       [90, 50, 20],
     );
     expect(r).toEqual({ A: 1, B: 1, C: 0, D: 1 });
+  });
+});
+
+describe("file d'arrivée : les plus anciens à traiter en haut (11/12/2026)", () => {
+  const T = Date.parse("2026-12-11T12:00:00Z");
+  it("rappels d'abord, puis à traiter du plus ancien au plus récent sans regarder la priorité, puis le reste du plus récent", () => {
+    const leads = [
+      { id: "traite-vieux", status: "contacte", created_at: "2026-11-01T10:00:00Z" },
+      { id: "recent-A", status: "a_qualifier", quiz_priorite: "A", created_at: "2026-12-11T09:00:00Z" },
+      { id: "ancien-D", status: "a_qualifier", quiz_priorite: "D", created_at: "2026-12-09T09:00:00Z" },
+      { id: "rappel", status: "rappel_demande", created_at: "2026-12-10T09:00:00Z" },
+      { id: "oublie", status: "a_qualifier", created_at: "2026-11-20T09:00:00Z" },
+      { id: "traite-recent", status: "contacte", created_at: "2026-12-10T10:00:00Z" },
+    ];
+    const ordre = [...leads].sort((a, b) => comparerFileArrivee(a, b, T)).map((l) => l.id);
+    expect(ordre).toEqual(["rappel", "ancien-D", "recent-A", "traite-recent", "oublie", "traite-vieux"]);
+  });
+});
+
+describe("qui voit le scoring", () => {
+  it("CEO, agence et coachs ; pas les setters ni les apporteurs", () => {
+    expect(peutVoirScoring({ role: "ceo" })).toBe(true);
+    expect(peutVoirScoring({ role: "agence" })).toBe(true);
+    expect(peutVoirScoring({ role: "collaborateur", is_coach: true })).toBe(true);
+    expect(peutVoirScoring({ role: "collaborateur", is_coach: false })).toBe(false);
+    expect(peutVoirScoring({ role: "apporteur" })).toBe(false);
+    expect(peutVoirScoring(null)).toBe(false);
+  });
+  it("questionnaire complet = les 7 réponses", () => {
+    expect(questionnaireComplet({ q1: "a" })).toBe(false);
+    expect(questionnaireComplet(null)).toBe(false);
   });
 });

@@ -19,7 +19,7 @@ import {
   getTagsByCategory,
   type LeadTagDefinition,
 } from "@/lib/leadTags";
-import { PRIORITE_BADGES, PRIORITE_LABELS, type Priorite } from "@/lib/leadScoring";
+import { PRIORITE_BADGES, PRIORITE_LABELS, peutVoirScoring, questionnaireComplet, type Priorite } from "@/lib/leadScoring";
 import { SaisieQuestionnaire } from "@/components/leads/SaisieQuestionnaire";
 
 // relance_* : système de relances (15/10/2026), pas encore dans les types générés
@@ -474,11 +474,17 @@ export default function ProcessLeadModal({ lead, open, onClose, onSuccess, onOpe
         {/* Questionnaire : priorité d'appel, ou saisie des réponses au téléphone (28/10/2026) */}
         <div className="space-y-2" data-testid="section-questionnaire">
           <h4 className="text-sm font-semibold text-foreground">Questionnaire</h4>
-          {lead.quiz_priorite ? (
+          {/* Lettre et note : CEO, agence et coachs seulement (11/12/2026) ; les autres
+              voient que le questionnaire est rempli (la base leur masque la note). */}
+          {lead.quiz_priorite || (!peutVoirScoring(user) && questionnaireComplet(lead.quiz_answers)) ? (
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className={`rounded-md border px-2 py-0.5 font-semibold ${PRIORITE_BADGES[lead.quiz_priorite]}`}>
-                {lead.quiz_priorite} · {PRIORITE_LABELS[lead.quiz_priorite]} · {lead.quiz_score_100}/100
-              </span>
+              {lead.quiz_priorite ? (
+                <span className={`rounded-md border px-2 py-0.5 font-semibold ${PRIORITE_BADGES[lead.quiz_priorite]}`}>
+                  {lead.quiz_priorite} · {PRIORITE_LABELS[lead.quiz_priorite]} · {lead.quiz_score_100}/100
+                </span>
+              ) : (
+                <span className="rounded-md border px-2 py-0.5 font-semibold text-foreground/80">Questionnaire rempli</span>
+              )}
               {lead.quiz_saisi_par && <span className="text-muted-foreground">saisi par le setter</span>}
               {lead.quiz_saisi_par && canEdit && (
                 <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setSaisieOuverte(true)}>

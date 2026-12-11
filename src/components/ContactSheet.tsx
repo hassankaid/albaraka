@@ -15,7 +15,7 @@ import ChampsDateHeure from "@/components/followups/ChampsDateHeure";
 import FollowUpEnCours from "@/components/followups/FollowUpEnCours";
 import { estAVenir, heureDeBase } from "@/lib/followUps";
 import { formatDateTime, formatDateOnly } from "@/lib/formatDate";
-import { QUIZ_QUESTIONS } from "@/lib/leadScoring";
+import { peutVoirScoring, QUIZ_QUESTIONS } from "@/lib/leadScoring";
 import { BlocPriorite, type ScoringAffiche } from "@/components/leads/BlocPriorite";
 import { BadgeHorsZone } from "@/components/leads/HorsZone";
 import { ReponsesPostConf } from "@/components/leads/ReponsesPostConf";
@@ -137,14 +137,10 @@ export default function ContactSheet({
     setScoring(null);
     const contactEmail = contactRes.data?.email?.toLowerCase().trim() || null;
     if (contactEmail) {
-      const { data: scoringData } = await supabase
-        .from("lead_scoring_responses")
-        .select("id, funnel_slug, score, score_100, priorite, flags, answers, completed_at, created_at")
-        .ilike("contact_email", contactEmail)
-        .order("completed_at", { ascending: false, nullsFirst: false })
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+      // Par questionnaire_contact (11/12/2026) : la table n'est plus lisible des
+      // setters, et la note n'est rendue qu'au CEO, à l'agence et aux coachs.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: scoringData } = await (supabase as any).rpc("questionnaire_contact", { p_email: contactEmail }).maybeSingle();
       if (scoringData) {
         setScoring(scoringData as unknown as ScoringResponse);
       }
@@ -349,9 +345,9 @@ export default function ContactSheet({
             )}
 
             {/* ── Diagnostic Quiz (Lead Scoring) ───────────────────────
-                  Priorité A-D et score /100 : CEO et setters (refonte du 28/10/2026).
-                  Les apporteurs voient seulement la date de remplissage, les
-                  alertes et les 7 réponses du lead. */}
+                  Priorité A-D et score /100 : CEO, agence et coachs (11/12/2026).
+                  Les autres voient les réponses clés, la date, les alertes et
+                  les 7 réponses du lead. */}
             {scoring && (
               <div className="py-4 space-y-3">
                 <div className="flex items-center gap-2">
@@ -359,10 +355,10 @@ export default function ContactSheet({
                   <h3 className="text-sm font-semibold text-foreground">Diagnostic Quiz</h3>
                 </div>
 
-                {/* Priorité, score /100 et réponses clés : CEO et setters ; ancien score /70 : CEO */}
+                {/* Priorité et score /100 : CEO, agence, coachs ; ancien score /70 : CEO */}
                 <BlocPriorite
                   scoring={scoring}
-                  voirPriorite={authProfile?.role === "ceo" || authProfile?.role === "collaborateur"}
+                  voirPriorite={peutVoirScoring(authProfile)}
                   voirAncien={authProfile?.role === "ceo"}
                   userTz={userTz}
                 />

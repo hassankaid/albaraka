@@ -56,8 +56,11 @@ import { GestionSources } from "@/components/leads/GestionSources";
 import { SaisieQuestionnaire } from "@/components/leads/SaisieQuestionnaire";
 import { useScoringReglages } from "@/hooks/useScoringReglages";
 import {
+  comparerFileArrivee,
   comparerOrdreAppel,
   infosScoring,
+  peutVoirScoring,
+  questionnaireComplet,
   PRIORITE_BADGES,
   PRIORITE_LABELS,
   reponsesCles,
@@ -327,6 +330,12 @@ const CEO_TABS = [
   { value: "tous", label: "Tous" },
 ] as const;
 
+// Les files de travail s'ouvrent dans l'ordre d'arrivée : les plus anciens à traiter
+// en haut (demande de Sidali du 11/12/2026, remplace l'ordre par priorité du 27/10).
+const fileDeTravail = (t: string) => t === "a_affecter" || t === "mes_leads";
+// À recycler et Setting DM : le plus ancien en haut aussi ; « Tous » reste du plus récent.
+const triParDefaut = (t: string) => (fileDeTravail(t) ? "file" : t === "a_recycler" || t === "lead_setting_dm" ? "anciens" : "recents");
+
 export default function Leads() {
   const { profile: user } = useAuth();
   const realUser = user;
@@ -362,8 +371,6 @@ export default function Leads() {
   const [zoneFilter, setZoneFilter] = useState<"all" | "hors_zone" | "cible">("all");
   const [saisie, setSaisie] = useState<LeadEnriched | null>(null);
   const { data: reglagesScoring } = useScoringReglages();
-  // Les files de travail s'ouvrent dans l'ordre d'appel (cahier des charges du 27/10).
-  const triParDefaut = (t: string) => (t === "a_affecter" || t === "mes_leads" ? "appel" : "recents");
   const [tri, setTri] = useState(() => triParDefaut(isIntermediaire ? "mes_leads" : "a_affecter"));
   // Sous-onglet de « À affecter » : Ads (défaut) ou Organique. Sépare les
   // leads publicitaires des leads organiques pour ne plus mélanger les
@@ -767,6 +774,8 @@ export default function Leads() {
   };
 
   const isCeo = user?.role === "ceo";
+  // Scoring (lettre A-D, note /100) : CEO, agence et coachs (11/12/2026).
+  const voitScoring = peutVoirScoring(user);
   // Délégation d'affectation : CEO ou collaborateur avec can_assign_leads = true
   // (cf. fonction SQL can_assign_leads_now). Donne les mêmes pouvoirs d'affectation
   // que le CEO sur la liste leads, sans pour autant donner les autres droits CEO.
@@ -921,8 +930,11 @@ export default function Leads() {
     if (tab === "follow_up") {
       return [...liste].sort((a, b) => (followUps.get(a.id!)?.le || "9999").localeCompare(followUps.get(b.id!)?.le || "9999"));
     }
-    return tri === "appel" ? [...liste].sort((a, b) => comparerOrdreAppel(a, b, jeuVenEnTete)) : liste;
-  }, [leadsAvantEtape, statusFilter, relanceFilter, tri, reglagesScoring, tab, followUps]);
+    if (tri === "file") return [...liste].sort((a, b) => comparerFileArrivee(a, b));
+    if (tri === "anciens") return [...liste].reverse();
+    if (tri === "priorite" && voitScoring) return [...liste].sort((a, b) => comparerOrdreAppel(a, b, jeuVenEnTete));
+    return liste;
+  }, [leadsAvantEtape, statusFilter, relanceFilter, tri, reglagesScoring, tab, followUps, voitScoring]);
 
   useEffect(() => {
     if (statusFilter !== STATUT_RELANCE) setRelanceFilter("all");
@@ -1338,6 +1350,7 @@ export default function Leads() {
           </SelectContent>
         </Select>
 
+        {voitScoring && (
         <Select value={prioriteFilter} onValueChange={setPrioriteFilter}>
           <SelectTrigger className="w-[150px] h-7 text-xs bg-card" data-testid="filtre-priorite">
             <SelectValue placeholder="Priorité" />
@@ -1350,6 +1363,7 @@ export default function Leads() {
             <SelectItem value="non_score">Non scoré</SelectItem>
           </SelectContent>
         </Select>
+        )}
 
         <Select value={zoneFilter} onValueChange={(v) => setZoneFilter(v as typeof zoneFilter)}>
           <SelectTrigger className="w-[150px] h-7 text-xs bg-card" data-testid="filtre-zone">
@@ -1363,12 +1377,14 @@ export default function Leads() {
         </Select>
 
         <Select value={tri} onValueChange={setTri}>
-          <SelectTrigger className="w-[170px] h-7 text-xs bg-card" data-testid="tri-leads">
+          <SelectTrigger className="min-w-[170px] w-auto h-7 text-xs bg-card" data-testid="tri-leads">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="appel">Tri : ordre d'appel</SelectItem>
+            {fileDeTravail(tab) && <SelectItem value="file">Tri : à traiter, anciens en haut</SelectItem>}
+            {!fileDeTravail(tab) && <SelectItem value="anciens">Tri : plus anciens</SelectItem>}
             <SelectItem value="recents">Tri : plus récents</SelectItem>
+            {voitScoring && <SelectItem value="priorite">Tri : priorité A-D</SelectItem>}
           </SelectContent>
         </Select>
 
@@ -1517,7 +1533,7 @@ export default function Leads() {
                   )}
                   <TableHead className="w-[220px]">Contact</TableHead>
                   <TableHead>Source</TableHead>
-                  <TableHead className="w-[170px]">Priorité</TableHead>
+                  <TableHead className="w-[170px]">{voitScoring ? "Priorité" : "Questionnaire"}</TableHead>
                   <TableHead className="w-[40px] text-center" title="Le lead a réservé un appel Calendly de lui-même">📞</TableHead>
                   <TableHead>Apporteur</TableHead>
                   <TableHead>Statut</TableHead>
@@ -1636,12 +1652,13 @@ export default function Leads() {
                           charges : « qui appeler en premier et pourquoi »). Le CEO voit aussi
                           l'ancien score /70, gardé 4 semaines pour comparer. */}
                     <TableCell>
-                      {lead.quiz_priorite ? (
+                      {lead.quiz_priorite || (!voitScoring && lead.quiz_filled && questionnaireComplet(lead.quiz_answers)) ? (
                         (() => {
                           const { alertes, infos } = infosScoring(lead.quiz_flags);
                           const cles = reponsesCles(lead.quiz_answers);
                           return (
                             <div className="flex flex-col gap-0.5" data-testid="priorite-lead">
+                              {lead.quiz_priorite && (
                               <Badge
                                 variant="outline"
                                 className={`text-[10px] leading-tight w-fit ${PRIORITE_BADGES[lead.quiz_priorite]}`}
@@ -1650,6 +1667,12 @@ export default function Leads() {
                                 <span className="font-bold mr-1">{lead.quiz_priorite}</span>
                                 {lead.quiz_score_100}/100
                               </Badge>
+                              )}
+                              {!lead.quiz_priorite && (
+                                <Badge variant="outline" className="text-[10px] leading-tight w-fit text-muted-foreground" title="Le lead a répondu au questionnaire">
+                                  Questionnaire rempli
+                                </Badge>
+                              )}
                               {cles && (
                                 <span className="text-[10px] text-foreground/80 leading-tight">
                                   {cles}
@@ -1673,7 +1696,7 @@ export default function Leads() {
                       ) : (
                         <div className="flex flex-col items-start gap-0.5">
                           <span className="text-[10px] text-muted-foreground italic">
-                            {lead.quiz_filled ? "Questionnaire incomplet" : "Non scoré"}
+                            {lead.quiz_filled ? "Questionnaire incomplet" : voitScoring ? "Non scoré" : "Pas de questionnaire"}
                           </span>
                           {(isCeo || lead.assigned_to === user?.id) && (
                             <button

@@ -48,14 +48,9 @@ export default function LeadScoringPanel({
         if (!cancelled) setLoading(false);
         return;
       }
-      const { data } = await supabase
-        .from("lead_scoring_responses")
-        .select("id, funnel_slug, score, score_100, priorite, flags, answers, completed_at, created_at")
-        .ilike("contact_email", normalized)
-        .order("completed_at", { ascending: false, nullsFirst: false })
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+      // Par questionnaire_contact (11/12/2026) : l'apporteur ne lit que ses leads.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data } = await (supabase as any).rpc("questionnaire_contact", { p_email: normalized }).maybeSingle();
       if (!cancelled) {
         if (data) setScoring(data as unknown as ScoringResponse);
         setLoading(false);

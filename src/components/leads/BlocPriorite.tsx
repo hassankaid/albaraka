@@ -2,7 +2,7 @@
 // réponses qui pèsent le plus, puis les alertes et informations (refonte du lead
 // scoring, 28/10/2026). Partagé par la fiche contact et le panneau de diagnostic.
 //
-// Les apporteurs ne voient pas la priorité (élément d'évaluation interne) ; le CEO
+// Seuls le CEO, l'agence et les coachs voient la priorité (11/12/2026) ; le CEO
 // voit en plus l'ancien score /70, gardé 4 semaines pour comparer.
 import { AlertTriangle, Info } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -46,9 +46,10 @@ export function BlocPriorite({
               </Badge>
               <span className="text-xs font-mono tabular-nums text-foreground">{scoring.score_100}/100</span>
             </div>
-            {cles && <p className="text-xs text-foreground/90">{cles}</p>}
           </>
         )}
+        {/* Les réponses qui pèsent le plus : visibles de tous (ce sont les mots du lead). */}
+        {cles && <p className="text-xs text-foreground/90">{cles}</p>}
         <p className="text-[10px] text-muted-foreground">
           Questionnaire rempli le {formatDateTime(scoring.completed_at ?? scoring.created_at, userTz)}
           {voirAncien && scoring.score != null && <> — ancien score : {scoring.score}/70</>}
