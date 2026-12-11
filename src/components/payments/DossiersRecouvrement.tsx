@@ -86,7 +86,7 @@ export default function DossiersRecouvrement({ open }: { open: boolean }) {
   }
 
   return (
-    <div className="flex h-full flex-col gap-3" data-testid="dossiers-recouvrement">
+    <div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="dossiers-recouvrement">
       <div className="flex flex-wrap items-center gap-2">
         {VUES.map((v) => (
           <Button key={v.valeur} size="sm" variant={vue === v.valeur ? "default" : "outline"} className="h-7 text-xs"
@@ -99,7 +99,7 @@ export default function DossiersRecouvrement({ open }: { open: boolean }) {
         </span>
       </div>
 
-      <div className="flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {lignes.length === 0 ? (
           <p className="py-12 text-center text-sm text-muted-foreground">Aucun dossier ici.</p>
         ) : (

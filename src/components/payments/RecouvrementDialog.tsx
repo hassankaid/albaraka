@@ -108,11 +108,11 @@ export default function RecouvrementDialog({ open, onClose }: { open: boolean; o
             <TabsTrigger value="dossiers">Dossiers</TabsTrigger>
             <TabsTrigger value="factures">Factures REC ({factures.length})</TabsTrigger>
           </TabsList>
-          <TabsContent value="dossiers" className="min-h-0 flex-1 overflow-hidden">
+          <TabsContent value="dossiers" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
             <DossiersRecouvrement open={open} />
           </TabsContent>
-          <TabsContent value="factures" className="flex min-h-0 flex-1 flex-col">
-        <div className="flex-1 overflow-y-auto">
+          <TabsContent value="factures" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+        <div className="min-h-0 flex-1 overflow-y-auto">
           {isLoading ? (
             <div className="flex justify-center py-12">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
