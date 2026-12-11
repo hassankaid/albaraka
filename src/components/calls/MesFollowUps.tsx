@@ -4,7 +4,7 @@
 // (issue obligatoire) ; « Pas de réponse » ou « Nouveau follow-up » planifient le suivant.
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, ClipboardCheck, Eye, Loader2, Phone, User } from "lucide-react";
+import { CalendarClock, ClipboardCheck, Eye, Loader2, Phone, User, UserRoundPen } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +14,7 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import ChampsDateHeure from "@/components/followups/ChampsDateHeure";
 import CompteRenduFollowUp from "@/components/followups/CompteRenduFollowUp";
+import ReaffecterFollowUp, { type MembrePossible } from "@/components/followups/ReaffecterFollowUp";
 import {
   COLONNES_FOLLOW_UP, dateHeureParis, echeance, estAVenir, heureDeBase, libelleQuand, ORIGINE_LIBELLES,
   type Echeance, type FollowUp,
@@ -60,6 +61,19 @@ export default function MesFollowUps({
   const [tous, setTous] = useState(false);
   const [crFu, setCrFu] = useState<LigneFollowUp | null>(null);
   const [datation, setDatation] = useState<{ id: string; date: string; heure: string } | null>(null);
+  // Réaffecter (11/12/2026) : membres à qui confier un follow-up (CEO + collaborateurs actifs)
+  const [aConfier, setAConfier] = useState<LigneFollowUp | null>(null);
+  const { data: membres } = useQuery({
+    queryKey: ["closers-possibles"],
+    enabled: !!profile?.id,
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<MembrePossible[]> => {
+      const { data, error } = await (supabase as any).rpc("closers_possibles");
+      if (error) throw error;
+      return (data ?? []) as MembrePossible[];
+    },
+  });
+  const nomMembre = (id: string | null | undefined) => (id ? membres?.find((m) => m.id === id)?.full_name ?? null : null);
 
   const { data, isLoading } = useQuery({
     queryKey: ["mes-follow-ups", profile?.id, isCeo && tous],
@@ -160,6 +174,12 @@ export default function MesFollowUps({
                     </span>
                     {isCeo && tous && l.responsable && <span>· {l.responsable}</span>}
                   </div>
+                  {f.confie_par && f.confie_par !== profile?.id && (
+                    <p className="mt-0.5 text-[11px] text-pink-300/90">
+                      Confié par {nomMembre(f.confie_par) ?? "un membre de l'équipe"}
+                      {f.confie_le ? ` le ${new Date(f.confie_le).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit" })}` : ""}
+                    </p>
+                  )}
                   {(f.motif || f.note) && (
                     <p className="mt-1 text-xs text-muted-foreground italic line-clamp-2">
                       {f.motif}{f.motif && f.note ? " · " : ""}{f.note ? `« ${f.note} »` : ""}
@@ -185,6 +205,12 @@ export default function MesFollowUps({
                     </Button>
                   )}
                   {peutAgir && (
+                    <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => setAConfier(l)}
+                      title="Confier ce follow-up à un autre membre de l'équipe" data-testid="bouton-reaffecter">
+                      <UserRoundPen className="h-3.5 w-3.5" /> Réaffecter
+                    </Button>
+                  )}
+                  {peutAgir && (
                     <Button size="sm" className="h-7 gap-1 text-xs" onClick={() => setCrFu(l)} data-testid="bouton-compte-rendu">
                       <ClipboardCheck className="h-3.5 w-3.5" /> Compte rendu
                     </Button>
@@ -206,6 +232,8 @@ export default function MesFollowUps({
           })}
         </div>
       )}
+      <ReaffecterFollowUp fuId={aConfier?.fu.id ?? null} nom={aConfier?.nom} responsableId={aConfier?.fu.responsable_id}
+        membres={membres ?? []} open={!!aConfier} onOpenChange={(v) => !v && setAConfier(null)} onFait={rafraichir} />
       <CompteRenduFollowUp fu={crFu?.fu ?? null} nom={crFu?.nom} open={!!crFu} onOpenChange={(v) => !v && setCrFu(null)} onFait={rafraichir} />
     </div>
   );

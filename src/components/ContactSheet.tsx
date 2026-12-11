@@ -449,7 +449,7 @@ function TimelineDot({ type, action }: { type: string; action?: string }) {
     if (action === "status_change") {
       className = "bg-blue-500/20 border-blue-500/40";
       icon = "🔄";
-    } else if (action === "reassigned" || action === "assigned") {
+    } else if (action === "reassigned" || action === "assigned" || action === "follow_up_reaffecte") {
       className = "bg-gold-500/20 border-gold-500/40";
       icon = "👤";
     } else if (action === "unassigned") {
@@ -698,6 +698,22 @@ function LeadActivityEvent({ data, userTz }: { data: any; userTz: string }) {
     );
   }
 
+  // Follow-up confié à un autre membre (11/12/2026)
+  if (data.action === "follow_up_reaffecte") {
+    return (
+      <div className="flex items-start gap-2">
+        <UserCheck className="w-4 h-4 text-pink-400 shrink-0 mt-0.5" />
+        <div>
+          <p className="text-sm text-foreground">
+            Follow-up confié à <strong>{data.new_value || "—"}</strong>
+            {data.old_value && <> (au lieu de {data.old_value})</>}
+          </p>
+          <span className="text-xs text-muted-foreground">par {userName}</span>
+        </div>
+      </div>
+    );
+  }
+
   return <p className="text-sm text-muted-foreground">Activité lead : {data.action}</p>;
 }
 
@@ -815,6 +831,22 @@ function CallActivityEvent({ data, userTz }: { data: any; userTz: string }) {
       <div className="flex items-center gap-2 flex-wrap">
         <Pencil className="w-4 h-4 text-cyan-400 shrink-0" />
         <p className="text-sm text-foreground">{data.note || "Call ajouté à la main"}</p>
+      </div>
+    );
+  }
+
+  // Follow-up confié à un autre membre (11/12/2026)
+  if (data.action === "follow_up_reaffecte") {
+    return (
+      <div className="flex items-start gap-2">
+        <UserCheck className="w-4 h-4 text-pink-400 shrink-0 mt-0.5" />
+        <div>
+          <p className="text-sm text-foreground">
+            Follow-up confié à <strong>{data.new_value || "—"}</strong>
+            {data.old_value && <> (au lieu de {data.old_value})</>}
+          </p>
+          <span className="text-xs text-muted-foreground">par {userName}</span>
+        </div>
       </div>
     );
   }

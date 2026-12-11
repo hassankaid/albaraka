@@ -30,10 +30,14 @@ export interface FollowUp {
   cree_le: string;
   cree_par: string | null;
   personne: string;
+  /** Réaffectation (11/12/2026) : qui l'a confié, quand, et à qui il était avant. */
+  confie_de?: string | null;
+  confie_par?: string | null;
+  confie_le?: string | null;
 }
 
 export const COLONNES_FOLLOW_UP =
-  "id, contact_id, lead_id, call_id, origine, responsable_id, prevu_le, heure_precisee, motif, note, statut, issue, compte_rendu, fait_le, fait_par, precedent_id, rang, nom, telephone, cree_le, cree_par, personne";
+  "id, contact_id, lead_id, call_id, origine, responsable_id, prevu_le, heure_precisee, motif, note, statut, issue, compte_rendu, fait_le, fait_par, precedent_id, rang, nom, telephone, cree_le, cree_par, personne, confie_de, confie_par, confie_le";
 
 export const ISSUE_LIBELLES: Record<IssueFollowUp, string> = {
   close: "Closé",
