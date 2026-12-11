@@ -9,7 +9,7 @@
 // Toutes invalident "payments-list" et "schedule-:saleId" pour rafraîchir
 // la table principale et la modale ouverte.
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
 export function useUpdatePaymentAdmin() {
@@ -205,6 +205,68 @@ export function useDeleteSaleAdmin() {
       qc.invalidateQueries({ queryKey: ["schedule"] });
       qc.invalidateQueries({ queryKey: ["commissions"] });
       qc.invalidateQueries({ queryKey: ["financial"] });
+    },
+  });
+}
+
+export type RelancePrelevementReponse = {
+  ok: boolean;
+  apercu?: boolean;
+  error_code?: string;
+  message?: string;
+  montant?: number;
+  montant_echeance?: number;
+  montant_preleve?: number;
+  carte?: { brand: string | null; last4: string | null; exp: string | null } | null;
+  essais?: number;
+  prochaine_relance_auto?: string | null;
+  stripe_mode?: "live" | "test";
+  stripe_decline_code?: string | null;
+};
+
+async function appelerRelance(payment_id: string, apercu: boolean): Promise<RelancePrelevementReponse> {
+  const { data, error } = await (supabase as any).functions.invoke("relancer-prelevement", {
+    body: { payment_id, apercu },
+  });
+  if (error) {
+    // Réponse non-2xx : lire le corps renvoyé par la fonction.
+    const corps = await error?.context?.json?.().catch(() => null);
+    if (corps?.message) return corps;
+    throw error;
+  }
+  return data as RelancePrelevementReponse;
+}
+
+/**
+ * « Relancer le prélèvement » (11/12/2026) : retente la facture Stripe d'une
+ * échéance « En retard », sans rien décaler. Le passage en « Payé » est fait
+ * par le webhook invoice.paid, quelques secondes après.
+ */
+export function useApercuRelance(paymentId: string | null) {
+  return useQuery({
+    queryKey: ["relance-apercu", paymentId],
+    enabled: !!paymentId,
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: () => appelerRelance(paymentId!, true),
+  });
+}
+
+export function useRelancerPrelevement() {
+  const qc = useQueryClient();
+  const rafraichir = () => {
+    qc.invalidateQueries({ queryKey: ["payments-list"] });
+    qc.invalidateQueries({ queryKey: ["schedule"] });
+    qc.invalidateQueries({ queryKey: ["commissions"] });
+    qc.invalidateQueries({ queryKey: ["sales"] });
+    qc.invalidateQueries({ queryKey: ["financial"] });
+  };
+  return useMutation({
+    mutationFn: (input: { payment_id: string }) => appelerRelance(input.payment_id, false),
+    onSuccess: (res) => {
+      rafraichir();
+      // Le webhook Stripe passe l'échéance en « Payé » juste après : on relit.
+      if (res.ok) [3000, 8000].forEach((ms) => setTimeout(rafraichir, ms));
     },
   });
 }

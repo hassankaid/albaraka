@@ -22,11 +22,12 @@ import { Badge } from "@/components/ui/badge";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CalendarIcon, Plus, Trash2, RefreshCw, AlertTriangle, Loader2, Save, X, Zap, Copy, ExternalLink, ArrowRight, Wrench, CheckCircle2 } from "lucide-react";
+import { CalendarIcon, Plus, Trash2, RefreshCw, AlertTriangle, Loader2, Save, X, Zap, Copy, ExternalLink, ArrowRight, Wrench, CheckCircle2, RotateCcw } from "lucide-react";
 import { useFacturesDeVente, useRecuperationsDeVente, type FactureFAC, type FactureREC } from "@/hooks/useRecouvrement";
 import { CelluleFacture } from "@/components/payments/FacturesEcheance";
 import EnvoyerRecouvrementDialog from "@/components/payments/EnvoyerRecouvrementDialog";
 import RecuperationCabinetDialog from "@/components/payments/RecuperationCabinetDialog";
+import RelancerPrelevementDialog from "@/components/payments/RelancerPrelevementDialog";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { formatDateOnly } from "@/lib/formatDate";
@@ -99,6 +100,8 @@ export default function PaymentScheduleModal({ open, onClose, saleId, contactNam
   const [confirmDelete, setConfirmDelete] = useState<SchedulePayment | null>(null);
   const [confirmRecalc, setConfirmRecalc] = useState<{ count: number } | null>(null);
   const [confirmTrigger, setConfirmTrigger] = useState<SchedulePayment | null>(null);
+  // Relancer le prélèvement d'une échéance en retard (11/12/2026)
+  const [aRelancer, setARelancer] = useState<SchedulePayment | null>(null);
   const [checkoutFallback, setCheckoutFallback] = useState<{
     url: string;
     amount: number;
@@ -464,6 +467,7 @@ export default function PaymentScheduleModal({ open, onClose, saleId, contactNam
                       p={p}
                       isNextTriggerable={nextTriggerable?.id === p.id}
                       onAskTrigger={() => setConfirmTrigger(p)}
+                      onAskRelance={() => setARelancer(p)}
                       onUpdate={handleUpdate}
                       onAskDelete={() => setConfirmDelete(p)}
                       rec={factures.data?.recParEcheance.get(p.id)}
@@ -499,6 +503,11 @@ export default function PaymentScheduleModal({ open, onClose, saleId, contactNam
         open={envoiRec}
         onClose={() => setEnvoiRec(false)}
         onDone={() => { refetch(); factures.refetch(); }}
+      />
+      <RelancerPrelevementDialog
+        echeance={aRelancer ? { ...aRelancer, contact_name: contactName ?? null } : null}
+        onClose={() => setARelancer(null)}
+        onDone={() => refetch()}
       />
       <RecuperationCabinetDialog
         saleId={saleId}
@@ -699,6 +708,7 @@ function ScheduleRow({
   p,
   isNextTriggerable,
   onAskTrigger,
+  onAskRelance,
   onUpdate,
   onAskDelete,
   rec,
@@ -711,6 +721,7 @@ function ScheduleRow({
   p: SchedulePayment;
   isNextTriggerable: boolean;
   onAskTrigger: () => void;
+  onAskRelance: () => void;
   onUpdate: (p: SchedulePayment, patch: Partial<{ due_date: string; amount: number }>) => Promise<void>;
   onAskDelete: () => void;
   rec?: FactureREC;
@@ -847,6 +858,18 @@ function ScheduleRow({
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
               Récupération
+            </Button>
+          )}
+          {p.status === "late" && !rec && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 gap-1 text-xs text-red-300 hover:text-red-200 hover:bg-red-500/10 border border-red-500/30 rounded-md"
+              onClick={onAskRelance}
+              title="Retenter le prélèvement de cette échéance impayée sur la carte enregistrée"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Relancer
             </Button>
           )}
           {isNextTriggerable && (

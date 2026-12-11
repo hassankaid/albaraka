@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Calendar } from "@/components/ui/calendar";
-import { RefreshCw, Check, CreditCard, AlertTriangle, CircleDollarSign, Search, Inbox, ChevronLeft, ChevronRight, Phone, MessageSquare, MoreHorizontal, Clock, XCircle, CalendarIcon, ListOrdered, Save, X as XIcon, Loader2, FileText, Link as LinkIcon, Download, Archive, Zap, Copy, ExternalLink, ArrowRight, Scale } from "lucide-react";
+import { RefreshCw, Check, CreditCard, AlertTriangle, CircleDollarSign, Search, Inbox, ChevronLeft, ChevronRight, Phone, MessageSquare, MoreHorizontal, Clock, XCircle, CalendarIcon, ListOrdered, Save, X as XIcon, Loader2, FileText, Link as LinkIcon, Download, Archive, Zap, Copy, ExternalLink, ArrowRight, Scale, RotateCcw } from "lucide-react";
 import JSZip from "jszip";
 import { formatDateOnly } from "@/lib/formatDate";
 import { format } from "date-fns";
@@ -20,6 +20,7 @@ import { fr } from "date-fns/locale";
 import { useUpdatePaymentAdmin, useTriggerInstallment } from "@/hooks/usePaymentAdmin";
 import { abonnementStripeEnCours } from "@/lib/abonnementStripe";
 import PaymentScheduleModal from "@/components/payments/PaymentScheduleModal";
+import RelancerPrelevementDialog from "@/components/payments/RelancerPrelevementDialog";
 import ClientInvoiceModal from "@/components/payments/ClientInvoiceModal";
 import RecouvrementDialog from "@/components/payments/RecouvrementDialog";
 
@@ -225,6 +226,8 @@ export default function Payments() {
   // L'edge function valide côté serveur qu'il s'agit bien de la prochaine pending
   // du sale (cas multi-rows pendantes pour une même vente).
   const [triggerConfirm, setTriggerConfirm] = useState<PaymentRow | null>(null);
+  // Relancer le prélèvement d'une échéance en retard (11/12/2026)
+  const [aRelancer, setARelancer] = useState<PaymentRow | null>(null);
   // Fallback Checkout Session si le client n'a pas de carte enregistrée.
   const [triggerCheckoutFallback, setTriggerCheckoutFallback] = useState<{
     url: string;
@@ -1291,6 +1294,11 @@ export default function Payments() {
                                       <Zap className="h-3.5 w-3.5 mr-2" /> Déclencher maintenant
                                     </DropdownMenuItem>
                                   )}
+                                  {isCeo && p.status === "late" && (
+                                    <DropdownMenuItem onClick={() => setARelancer(p)} className="text-red-300">
+                                      <RotateCcw className="h-3.5 w-3.5 mr-2" /> Relancer le prélèvement
+                                    </DropdownMenuItem>
+                                  )}
                                   <DropdownMenuItem onClick={() => setPaidPickerPayment(p)} className="text-emerald-400">
                                     <Check className="h-3.5 w-3.5 mr-2" /> Payé
                                   </DropdownMenuItem>
@@ -1507,6 +1515,15 @@ export default function Payments() {
       </Dialog>
 
       {/* Modale "Toutes les mensualités du client" — CEO only */}
+      <RelancerPrelevementDialog
+        echeance={aRelancer ? { ...aRelancer, amount: Number(aRelancer.amount) } : null}
+        onClose={() => setARelancer(null)}
+        onDone={() => {
+          // Le webhook Stripe passe l'échéance en « Payé » quelques secondes après.
+          fetchPayments();
+          [4000, 9000].forEach((ms) => setTimeout(fetchPayments, ms));
+        }}
+      />
       <PaymentScheduleModal
         open={!!scheduleModal}
         onClose={() => setScheduleModal(null)}
