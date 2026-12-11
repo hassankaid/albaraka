@@ -80,9 +80,8 @@ describe("simulation de grille", () => {
   });
 });
 
-describe("file d'arrivée : les plus anciens à traiter en haut (11/12/2026)", () => {
-  const T = Date.parse("2026-12-11T12:00:00Z");
-  it("rappels d'abord, puis à traiter du plus ancien au plus récent sans regarder la priorité, puis le reste du plus récent", () => {
+describe("file d'arrivée : du plus ancien au plus récent (11/12/2026)", () => {
+  it("rappels d'abord, puis tout le reste du plus ancien au plus récent, sans regarder statut ni priorité", () => {
     const leads = [
       { id: "traite-vieux", status: "contacte", created_at: "2026-11-01T10:00:00Z" },
       { id: "recent-A", status: "a_qualifier", quiz_priorite: "A", created_at: "2026-12-11T09:00:00Z" },
@@ -91,17 +90,18 @@ describe("file d'arrivée : les plus anciens à traiter en haut (11/12/2026)", (
       { id: "oublie", status: "a_qualifier", created_at: "2026-11-20T09:00:00Z" },
       { id: "traite-recent", status: "contacte", created_at: "2026-12-10T10:00:00Z" },
     ];
-    const ordre = [...leads].sort((a, b) => comparerFileArrivee(a, b, T)).map((l) => l.id);
-    expect(ordre).toEqual(["rappel", "ancien-D", "recent-A", "traite-recent", "oublie", "traite-vieux"]);
+    const ordre = [...leads].sort(comparerFileArrivee).map((l) => l.id);
+    expect(ordre).toEqual(["rappel", "traite-vieux", "oublie", "ancien-D", "traite-recent", "recent-A"]);
   });
 });
 
 describe("qui voit le scoring", () => {
-  it("CEO, agence et coachs ; pas les setters ni les apporteurs", () => {
+  it("CEO, agence et accès ouvert par le CEO ; pas les autres coachs, setters ni apporteurs", () => {
     expect(peutVoirScoring({ role: "ceo" })).toBe(true);
     expect(peutVoirScoring({ role: "agence" })).toBe(true);
-    expect(peutVoirScoring({ role: "collaborateur", is_coach: true })).toBe(true);
-    expect(peutVoirScoring({ role: "collaborateur", is_coach: false })).toBe(false);
+    expect(peutVoirScoring({ role: "collaborateur", voit_scoring: true })).toBe(true);
+    expect(peutVoirScoring({ role: "collaborateur", is_coach: true } as never)).toBe(false);
+    expect(peutVoirScoring({ role: "collaborateur", voit_scoring: false })).toBe(false);
     expect(peutVoirScoring({ role: "apporteur" })).toBe(false);
     expect(peutVoirScoring(null)).toBe(false);
   });

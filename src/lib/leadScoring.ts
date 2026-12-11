@@ -297,21 +297,13 @@ export function comparerOrdreAppel(a: LeadOrdonnable, b: LeadOrdonnable, jeuVenE
   return ta.localeCompare(tb);
 }
 
-// File d'arrivée (demande de Sidali du 11/12/2026) : « les leads les plus anciens en
-// haut, les plus récents en bas ». Les « Rappel demandé » restent en tête ; puis les
-// leads à traiter (à qualifier, 14 derniers jours) du plus ANCIEN au plus récent, sans
-// tenir compte de la priorité ; puis les leads déjà traités, du plus récent au plus
-// ancien (sinon l'historique de janvier passerait devant le travail du jour).
-export function comparerFileArrivee(a: LeadOrdonnable, b: LeadOrdonnable, maintenant = Date.now()): number {
+// File d'arrivée (Sidali, 11/12/2026) : dans les leads affectés, « du plus ancien au
+// plus récent », quel que soit le statut ou la priorité. Seuls les « Rappel demandé »
+// (la personne a demandé elle-même à être rappelée) restent en tête.
+export function comparerFileArrivee(a: LeadOrdonnable, b: LeadOrdonnable): number {
   const rappel = (l: LeadOrdonnable) => (l.status === "rappel_demande" ? 0 : 1);
   if (rappel(a) !== rappel(b)) return rappel(a) - rappel(b);
-  const ta = a.created_at ?? "";
-  const tb = b.created_at ?? "";
-  if (rappel(a) === 0) return ta.localeCompare(tb);
-  const limite = new Date(maintenant - FILE_APPEL_JOURS * 86_400_000).toISOString();
-  const aTraiter = (l: LeadOrdonnable) => (l.status === "a_qualifier" && (l.created_at ?? "") >= limite ? 0 : 1);
-  if (aTraiter(a) !== aTraiter(b)) return aTraiter(a) - aTraiter(b);
-  return aTraiter(a) === 0 ? ta.localeCompare(tb) : tb.localeCompare(ta);
+  return (a.created_at ?? "").localeCompare(b.created_at ?? "");
 }
 
 /** Les 7 réponses sont là (le lead a fini le questionnaire). */
@@ -319,10 +311,11 @@ export function questionnaireComplet(answers: Record<string, string> | null | un
   return !!answers && QUIZ_QUESTIONS.every((q) => !!answers[q.id]);
 }
 
-/** Le scoring (lettre A-D, note /100) : CEO, agence et coachs seulement (11/12/2026).
- *  La base masque déjà ces colonnes pour les autres (voit_scoring) ; ceci règle l'affichage. */
-export function peutVoirScoring(profile: { role?: string | null; is_coach?: boolean | null } | null | undefined): boolean {
-  return !!profile && (profile.role === "ceo" || profile.role === "agence" || profile.is_coach === true);
+/** Le scoring (lettre A-D, note /100) : CEO, agence et personnes à qui le CEO a ouvert
+ *  l'accès (profiles.voit_scoring), pas tous les coachs (11/12/2026).
+ *  La base masque déjà ces colonnes pour les autres (voit_scoring()) ; ceci règle l'affichage. */
+export function peutVoirScoring(profile: { role?: string | null; voit_scoring?: boolean | null } | null | undefined): boolean {
+  return !!profile && (profile.role === "ceo" || profile.role === "agence" || profile.voit_scoring === true);
 }
 
 // ── Grille : outils de l'écran d'admin (28/10/2026) ───────────────────────

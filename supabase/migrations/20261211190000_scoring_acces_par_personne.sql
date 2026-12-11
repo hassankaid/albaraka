@@ -1,12 +1,15 @@
--- Scoring réservé au CEO et aux coachs (demande de Sidali du 11/12/2026).
+-- Scoring réservé (demande de Sidali du 11/12/2026, précisée le jour même).
 --
--- « Seuls moi et les coachs doivent pouvoir voir le scoring » : lettre A-D, note /100
--- (et l'ancien score /70). Les réponses du lead et les alertes restent visibles des
--- setters (elles servent à préparer l'appel). L'agence garde l'accès (dashboard Sales).
+-- Lettre A-D, note /100 (et l'ancien score /70) : visibles du CEO, de l'agence et des
+-- seules personnes à qui le CEO a ouvert l'accès (profiles.voit_scoring) — pour
+-- commencer, la coach du pôle setting. Les autres coachs ne le voient pas (« il ne fait
+-- que du coaching »). Les réponses du lead et les alertes restent visibles des setters
+-- (elles servent à préparer l'appel).
 --
 -- Masqué à la source, pas seulement à l'écran :
---   1. voit_scoring() : vrai pour le CEO, l'agence, les coachs (is_coach) et le
---      serveur (crons, fonctions internes, rôle service) ;
+--   0. profiles.voit_scoring, modifiable par le CEO seul (trigger tg_profiles_droits) ;
+--   1. voit_scoring() : vrai pour le CEO, l'agence, voit_scoring et le serveur
+--      (crons, fonctions internes, rôle service) ;
 --   2. leads_enriched rend ces colonnes vides pour les autres ;
 --   3. lead_scoring_responses n'est plus lisible directement par les collaborateurs
 --      et les apporteurs (ils lisaient TOUTES les réponses, e-mails et téléphones
@@ -17,6 +20,41 @@
 --   5. Discord : plus de score dans le canal des RDV de l'équipe (le canal staff
 --      le garde).
 
+-- 0. Droit par personne ---------------------------------------------------------
+alter table public.profiles add column if not exists voit_scoring boolean not null default false;
+comment on column public.profiles.voit_scoring is
+  'Voit la priorité A-D et la note du lead scoring (le CEO et l''agence la voient toujours). Modifiable par le CEO seul.';
+
+-- La coach du pôle setting (décision de Sidali du 11/12/2026).
+update public.profiles set voit_scoring = true where id = '071078ef-04ff-4ddc-9a38-f6ba8e6748c4';
+
+create or replace function public.tg_profiles_droits()
+ returns trigger
+ language plpgsql
+ set search_path to 'public'
+as $function$
+begin
+  if auth.uid() is null
+     or coalesce(current_setting('albaraka.systeme', true), '') = '1'
+     or (select role from profiles where id = auth.uid()) = 'ceo' then
+    return new;
+  end if;
+  if new.role is distinct from old.role
+     or new.collaborateur_level is distinct from old.collaborateur_level
+     or new.can_assign_leads is distinct from old.can_assign_leads
+     or new.can_add_instagram_leads is distinct from old.can_add_instagram_leads
+     or new.is_also_apporteur is distinct from old.is_also_apporteur
+     or new.is_active is distinct from old.is_active
+     or new.is_coach is distinct from old.is_coach
+     or new.early_access is distinct from old.early_access
+     or new.is_setter_dm is distinct from old.is_setter_dm
+     or new.charte_dm_acceptee_le is distinct from old.charte_dm_acceptee_le
+     or new.voit_scoring is distinct from old.voit_scoring then
+    raise exception 'Seul le CEO peut modifier le rôle et les droits d''un compte.' using errcode = '42501';
+  end if;
+  return new;
+end $function$;
+
 -- 1. Qui voit le scoring ------------------------------------------------------
 create or replace function public.moi_voit_scoring()
 returns boolean
@@ -26,7 +64,7 @@ as $$
   select exists (
     select 1 from profiles p
     where p.id = auth.uid() and coalesce(p.is_active, true)
-      and (p.role in ('ceo', 'agence') or coalesce(p.is_coach, false))
+      and (p.role in ('ceo', 'agence') or p.voit_scoring)
   );
 $$;
 revoke all on function public.moi_voit_scoring() from public, anon;
@@ -211,7 +249,7 @@ begin
   insert into lead_activities (lead_id, user_id, action, new_value, note)
   values (p_lead_id, auth.uid(), 'questionnaire_saisi', null, 'Questionnaire saisi par le setter');
 
-  -- Le setter ne voit pas la note ; le CEO, l'agence et les coachs, oui.
+  -- Le setter ne voit pas la note ; le CEO, l'agence et voit_scoring, oui.
   if public.moi_voit_scoring() then
     return query select v_calc.score, v_calc.priorite;
   else

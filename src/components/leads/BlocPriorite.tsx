@@ -2,7 +2,7 @@
 // réponses qui pèsent le plus, puis les alertes et informations (refonte du lead
 // scoring, 28/10/2026). Partagé par la fiche contact et le panneau de diagnostic.
 //
-// Seuls le CEO, l'agence et les coachs voient la priorité (11/12/2026) ; le CEO
+// Seuls le CEO, l'agence et les accès ouverts par le CEO voient la priorité (11/12/2026) ; le CEO
 // voit en plus l'ancien score /70, gardé 4 semaines pour comparer.
 import { AlertTriangle, Info } from "lucide-react";
 import { Badge } from "@/components/ui/badge";

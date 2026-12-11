@@ -18,6 +18,8 @@ interface Profile {
   collaborateur_level: string | null;
   is_active: boolean;
   is_coach: boolean | null;
+  /** Voit la priorité A-D et la note du scoring (11/12/2026), en plus du CEO et de l'agence. */
+  voit_scoring?: boolean | null;
   address: string | null;
   postal_code: string | null;
   city: string | null;
@@ -74,7 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const [{ data }, contrats] = await Promise.all([
       supabase
         .from("profiles")
-        .select("id, email, full_name, role, phone, is_also_apporteur, can_add_instagram_leads, can_assign_leads, avatar_url, timezone, onboarding_completed, collaborateur_level, is_active, is_coach, address, postal_code, city, country, siret, bank_rib_url, bank_details, early_access, origin, discord_joined_at, welcome_video_completed_at, is_setter_dm, charte_dm_acceptee_le")
+        .select("id, email, full_name, role, phone, is_also_apporteur, can_add_instagram_leads, can_assign_leads, avatar_url, timezone, onboarding_completed, collaborateur_level, is_active, is_coach, address, postal_code, city, country, siret, bank_rib_url, bank_details, early_access, origin, discord_joined_at, welcome_video_completed_at, is_setter_dm, charte_dm_acceptee_le, voit_scoring")
         .eq("id", userId)
         .maybeSingle(),
       Promise.resolve(

@@ -14,7 +14,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   Search, RefreshCw, Users, UserCheck, UserX, ArrowUpRight,
   ShieldCheck, ShieldAlert, MoreHorizontal, ChevronDown, ChevronUp,
-  ToggleLeft, ToggleRight, Eye, EyeOff, MessageCircle } from "lucide-react";
+  ToggleLeft, ToggleRight, Eye, EyeOff, MessageCircle, Gauge } from "lucide-react";
 
 /** Montant en euros, sans decimales inutiles a l'ecran. */
 const eur = (n?: number) =>
@@ -34,6 +34,8 @@ interface TeamMember {
   /** Setter DM (16/11/2026) : relance par message les leads de Lead Setting DM */
   is_setter_dm?: boolean | null;
   charte_dm_acceptee_le?: string | null;
+  /** Voit la priorité A-D et la note du lead scoring (11/12/2026) */
+  voit_scoring?: boolean | null;
   /** Leads assignés, et parmi eux ceux réellement travaillés (statut autre
    *  que « a_qualifier »). L'écart entre les deux est l'information utile. */
   leads_recus?: number;
@@ -81,7 +83,7 @@ export default function AdminTeam() {
     setLoading(true);
     const { data: profiles } = await (supabase as any)
       .from("profiles")
-      .select("id, full_name, email, role, phone, avatar_url, is_also_apporteur, created_at, collaborateur_level, is_active, is_setter_dm, charte_dm_acceptee_le")
+      .select("id, full_name, email, role, phone, avatar_url, is_also_apporteur, created_at, collaborateur_level, is_active, is_setter_dm, charte_dm_acceptee_le, voit_scoring")
       .in("role", ["collaborateur", "apporteur"])
       .order("full_name");
 
@@ -237,6 +239,22 @@ export default function AdminTeam() {
     }
   );
 
+  // Scoring (11/12/2026) : la priorité A-D et la note /100 ne sont visibles que du CEO,
+  // de l'agence et des collaborateurs à qui le CEO ouvre l'accès ici.
+  const toggleScoring = (m: TeamMember) => confirmAction(
+    m.voit_scoring ? "Retirer l'accès au scoring" : "Donner l'accès au scoring",
+    m.voit_scoring
+      ? `${m.full_name} ne verra plus la priorité A-D ni la note des leads. Les réponses au questionnaire restent visibles.`
+      : `${m.full_name} verra la priorité A-D et la note /100 des leads, et pourra trier par priorité.`,
+    async () => {
+      const { error } = await (supabase as any).from("profiles")
+        .update({ voit_scoring: !m.voit_scoring })
+        .eq("id", m.id);
+      if (error) toast({ title: "Erreur", description: error.message, variant: "destructive" });
+      else toast({ title: m.voit_scoring ? `${m.full_name} ne voit plus le scoring` : `${m.full_name} voit le scoring` });
+    }
+  );
+
   const getInitials = (name: string) =>
     name.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2);
 
@@ -381,6 +399,11 @@ export default function AdminTeam() {
                             Setter DM{member.charte_dm_acceptee_le ? "" : " · charte à accepter"}
                           </Badge>
                         )}
+                        {member.voit_scoring && member.role === "collaborateur" && (
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-primary/40 text-primary" title="Voit la priorité A-D et la note des leads">
+                            Scoring
+                          </Badge>
+                        )}
                       </div>
                       <p className="text-xs text-muted-foreground truncate">{member.email}</p>
                     </div>
@@ -496,6 +519,12 @@ export default function AdminTeam() {
                         <DropdownMenuItem onClick={() => toggleSetterDm(member)}>
                           <MessageCircle className="h-4 w-4 mr-2 text-sky-400" />
                           {member.is_setter_dm ? "Retirer « Setter DM »" : "Faire Setter DM"}
+                        </DropdownMenuItem>
+                      )}
+                      {member.role === "collaborateur" && (
+                        <DropdownMenuItem onClick={() => toggleScoring(member)}>
+                          <Gauge className="h-4 w-4 mr-2 text-primary" />
+                          {member.voit_scoring ? "Retirer l'accès au scoring" : "Donner l'accès au scoring"}
                         </DropdownMenuItem>
                       )}
                       {member.role === "collaborateur" && (

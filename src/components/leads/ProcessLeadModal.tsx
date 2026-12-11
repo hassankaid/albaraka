@@ -474,7 +474,7 @@ export default function ProcessLeadModal({ lead, open, onClose, onSuccess, onOpe
         {/* Questionnaire : priorité d'appel, ou saisie des réponses au téléphone (28/10/2026) */}
         <div className="space-y-2" data-testid="section-questionnaire">
           <h4 className="text-sm font-semibold text-foreground">Questionnaire</h4>
-          {/* Lettre et note : CEO, agence et coachs seulement (11/12/2026) ; les autres
+          {/* Lettre et note : CEO, agence et accès ouvert par le CEO seulement (11/12/2026) ; les autres
               voient que le questionnaire est rempli (la base leur masque la note). */}
           {lead.quiz_priorite || (!peutVoirScoring(user) && questionnaireComplet(lead.quiz_answers)) ? (
             <div className="flex flex-wrap items-center gap-2 text-xs">

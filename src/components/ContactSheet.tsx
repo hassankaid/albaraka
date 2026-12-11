@@ -138,7 +138,7 @@ export default function ContactSheet({
     const contactEmail = contactRes.data?.email?.toLowerCase().trim() || null;
     if (contactEmail) {
       // Par questionnaire_contact (11/12/2026) : la table n'est plus lisible des
-      // setters, et la note n'est rendue qu'au CEO, à l'agence et aux coachs.
+      // setters, et la note n'est rendue qu'au CEO, à l'agence et aux accès ouverts par le CEO.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { data: scoringData } = await (supabase as any).rpc("questionnaire_contact", { p_email: contactEmail }).maybeSingle();
       if (scoringData) {
@@ -345,7 +345,7 @@ export default function ContactSheet({
             )}
 
             {/* ── Diagnostic Quiz (Lead Scoring) ───────────────────────
-                  Priorité A-D et score /100 : CEO, agence et coachs (11/12/2026).
+                  Priorité A-D et score /100 : CEO, agence et accès ouvert par le CEO (11/12/2026).
                   Les autres voient les réponses clés, la date, les alertes et
                   les 7 réponses du lead. */}
             {scoring && (
@@ -355,7 +355,7 @@ export default function ContactSheet({
                   <h3 className="text-sm font-semibold text-foreground">Diagnostic Quiz</h3>
                 </div>
 
-                {/* Priorité et score /100 : CEO, agence, coachs ; ancien score /70 : CEO */}
+                {/* Priorité et score /100 : CEO, agence, accès ouvert ; ancien score /70 : CEO */}
                 <BlocPriorite
                   scoring={scoring}
                   voirPriorite={peutVoirScoring(authProfile)}

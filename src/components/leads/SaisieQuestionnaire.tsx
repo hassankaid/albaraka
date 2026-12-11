@@ -45,7 +45,7 @@ export function SaisieQuestionnaire({
       toast.error(error.message.replace(/^[a-z_]+: /, ""));
       return;
     }
-    // La note n'est renvoyée qu'au CEO, à l'agence et aux coachs (11/12/2026).
+    // La note n'est renvoyée qu'au CEO, à l'agence et aux accès ouverts par le CEO (11/12/2026).
     const r = (data ?? [])[0] as { score: number | null; priorite: Priorite | null } | undefined;
     toast.success(r?.priorite ? `Priorité ${r.priorite} — ${PRIORITE_LABELS[r.priorite]} (${r.score}/100)` : "Réponses enregistrées");
     onOpenChange(false);

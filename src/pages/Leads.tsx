@@ -330,11 +330,10 @@ const CEO_TABS = [
   { value: "tous", label: "Tous" },
 ] as const;
 
-// Les files de travail s'ouvrent dans l'ordre d'arrivée : les plus anciens à traiter
-// en haut (demande de Sidali du 11/12/2026, remplace l'ordre par priorité du 27/10).
-const fileDeTravail = (t: string) => t === "a_affecter" || t === "mes_leads";
-// À recycler et Setting DM : le plus ancien en haut aussi ; « Tous » reste du plus récent.
-const triParDefaut = (t: string) => (fileDeTravail(t) ? "file" : t === "a_recycler" || t === "lead_setting_dm" ? "anciens" : "recents");
+// Les leads affectés (« Mes leads ») s'ouvrent du plus ancien au plus récent (Sidali,
+// 11/12/2026). Les autres onglets ne changent pas : le CEO et la responsable du setting,
+// qui affectent, trient comme ils veulent (« À affecter » garde l'ordre d'appel du 27/10).
+const triParDefaut = (t: string) => (t === "mes_leads" ? "file" : t === "a_affecter" ? "appel" : "recents");
 
 export default function Leads() {
   const { profile: user } = useAuth();
@@ -774,7 +773,7 @@ export default function Leads() {
   };
 
   const isCeo = user?.role === "ceo";
-  // Scoring (lettre A-D, note /100) : CEO, agence et coachs (11/12/2026).
+  // Scoring (lettre A-D, note /100) : CEO, agence et accès ouvert par le CEO (11/12/2026).
   const voitScoring = peutVoirScoring(user);
   // Délégation d'affectation : CEO ou collaborateur avec can_assign_leads = true
   // (cf. fonction SQL can_assign_leads_now). Donne les mêmes pouvoirs d'affectation
@@ -931,10 +930,9 @@ export default function Leads() {
       return [...liste].sort((a, b) => (followUps.get(a.id!)?.le || "9999").localeCompare(followUps.get(b.id!)?.le || "9999"));
     }
     if (tri === "file") return [...liste].sort((a, b) => comparerFileArrivee(a, b));
-    if (tri === "anciens") return [...liste].reverse();
-    if (tri === "priorite" && voitScoring) return [...liste].sort((a, b) => comparerOrdreAppel(a, b, jeuVenEnTete));
+    if (tri === "appel") return [...liste].sort((a, b) => comparerOrdreAppel(a, b, jeuVenEnTete));
     return liste;
-  }, [leadsAvantEtape, statusFilter, relanceFilter, tri, reglagesScoring, tab, followUps, voitScoring]);
+  }, [leadsAvantEtape, statusFilter, relanceFilter, tri, reglagesScoring, tab, followUps]);
 
   useEffect(() => {
     if (statusFilter !== STATUT_RELANCE) setRelanceFilter("all");
@@ -1381,10 +1379,9 @@ export default function Leads() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {fileDeTravail(tab) && <SelectItem value="file">Tri : à traiter, anciens en haut</SelectItem>}
-            {!fileDeTravail(tab) && <SelectItem value="anciens">Tri : plus anciens</SelectItem>}
+            <SelectItem value="file">Tri : plus anciens en haut</SelectItem>
             <SelectItem value="recents">Tri : plus récents</SelectItem>
-            {voitScoring && <SelectItem value="priorite">Tri : priorité A-D</SelectItem>}
+            <SelectItem value="appel">{voitScoring ? "Tri : ordre d'appel (priorité A-D)" : "Tri : ordre d'appel"}</SelectItem>
           </SelectContent>
         </Select>
 
