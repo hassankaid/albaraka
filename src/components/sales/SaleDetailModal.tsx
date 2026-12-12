@@ -726,8 +726,8 @@ export default function SaleDetailModal({
                                 <Lock className="h-3 w-3" />
                                 {editData.due_date ? format(new Date(editData.due_date), "dd/MM/yy") : "—"}
                               </span>
-                              <button type="button" onClick={ouvrirModifierLePlan} className="block text-left text-[11px] text-primary underline-offset-2 hover:underline">
-                                Décaler via « Modifier le plan »
+                              <button type="button" onClick={ouvrirModifierLePlan} className="block whitespace-nowrap text-left text-[11px] text-primary underline-offset-2 hover:underline">
+                                Décaler → Modifier le plan
                               </button>
                             </div>
                           ) : (
@@ -992,8 +992,8 @@ export default function SaleDetailModal({
                                 <Lock className="h-3 w-3" />
                                 {editData.due_date ? format(new Date(editData.due_date), "dd/MM/yy") : "—"}
                               </span>
-                              <button type="button" onClick={ouvrirModifierLePlan} className="block text-left text-[11px] text-primary underline-offset-2 hover:underline">
-                                Décaler via « Modifier le plan »
+                              <button type="button" onClick={ouvrirModifierLePlan} className="block whitespace-nowrap text-left text-[11px] text-primary underline-offset-2 hover:underline">
+                                Décaler → Modifier le plan
                               </button>
                             </div>
                           ) : (
