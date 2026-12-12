@@ -12,13 +12,22 @@
 // vérification, faite à la main sur les 63 échéanciers ce jour-là, est
 // désormais automatique.
 //
+// 12/12/2026 : vérifie aussi que le PROCHAIN prélèvement Stripe tombe à la
+// date de la prochaine échéance de la plateforme (à 2 jours près). Une date
+// changée au crayon ne bouge pas Stripe : trois échéanciers décalés ainsi
+// allaient être prélevés à l'ancienne date. Alerte de type
+// echeancier_date_differente_stripe (voir ecart.ts).
+//
 // Lecture seule chez Stripe. Une alerte par vente au plus tous les 3 jours.
+// Appel avec {"essai": true} : calcule et renvoie les alertes sans rien écrire.
 // Délai de grâce de 48 h après une replanification (le client peut être en
 // train d'utiliser son lien).
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { type AbonnementStripe, ecartDeDate, jourParis, prochainPrelevementStripe } from "./ecart.ts";
+import { lireAbonnement as lireAbonnementAvec } from "./stripe.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -28,22 +37,26 @@ const STATUTS_VIVANTS = ["trialing", "active", "past_due"];
 const GRACE_MS = 48 * 3600 * 1000;
 const TYPE = "echeancier_sans_prelevement";
 
-async function statutAbonnement(subId: string): Promise<string | null> {
-  for (const cle of CLES) {
-    const res = await fetch(`https://api.stripe.com/v1/subscriptions/${subId}`, {
-      headers: { Authorization: `Bearer ${cle}` },
-    });
-    if (res.ok) return (await res.json()).status as string;
-  }
-  return null; // introuvable avec les deux clés
-}
+const TYPE_DATE = "echeancier_date_differente_stripe";
+const lireAbonnement = (subId: string) => lireAbonnementAvec(CLES, subId);
 
 const euros = (n: number) => `${n.toFixed(2).replace(".", ",")} €`;
 const dateFr = (d: string) => d.split("-").reverse().join("/");
 
-serve(async () => {
+// deno-lint-ignore no-explicit-any
+function alerteSansPrelevement(client: string, prochaine: any, raison: string) {
+  return {
+    type: TYPE,
+    title: `Aucun prélèvement programmé : ${client}`,
+    body: `Prochaine échéance le ${dateFr(prochaine.due_date)} (${euros(Number(prochaine.amount))}) : ${raison}. Ouvre la vente pour la reprogrammer.`,
+  };
+}
+
+serve(async (req) => {
   const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
   const maintenant = Date.now();
+  const essai = await req.json().then((b) => b?.essai === true).catch(() => false);
+  const aujourdHui = jourParis(maintenant / 1000);
 
   // Toutes les échéances ouvertes (par tranches : le serveur plafonne à 1000 lignes).
   // deno-lint-ignore no-explicit-any
@@ -78,25 +91,38 @@ serve(async () => {
     ventes.set(e.sale_id, v);
   }
 
-  const alertes: { sale_id: string; client: string; raison: string; prochaine: string; montant: number }[] = [];
+  const alertes: { sale_id: string; client: string; raison: string; prochaine: string; montant: number; type: string; title: string; body: string }[] = [];
   for (const [saleId, v] of ventes) {
     if (maintenant - v.recente < GRACE_MS) continue; // replanifiée il y a moins de 48 h
-    let raison: string | null = null;
+    const prochaine = v.prochaine;
+    const base = { sale_id: saleId, client: v.client, prochaine: prochaine.due_date, montant: Number(prochaine.amount) };
     if (v.subs.size === 0) {
-      raison = "aucun abonnement Stripe rattaché (lien de re-paiement non utilisé ?)";
-    } else {
-      const statuts = await Promise.all([...v.subs].map((s) => statutAbonnement(s)));
-      if (!statuts.some((s) => s && STATUTS_VIVANTS.includes(s))) {
-        raison = `abonnement Stripe ${statuts.map((s) => s ?? "introuvable").join(", ")}`;
-      }
+      const raison = "aucun abonnement Stripe rattaché (lien de re-paiement non utilisé ?)";
+      alertes.push({ ...base, raison, ...alerteSansPrelevement(v.client, prochaine, raison) });
+      continue;
     }
-    if (raison) {
+    const abonnements = await Promise.all([...v.subs].map((s) => lireAbonnement(s)));
+    const vivants = abonnements.filter((a): a is AbonnementStripe => !!a && STATUTS_VIVANTS.includes(a.status));
+    if (vivants.length === 0) {
+      const raison = `abonnement Stripe ${abonnements.map((a) => a?.status ?? "introuvable").join(", ")}`;
+      alertes.push({ ...base, raison, ...alerteSansPrelevement(v.client, prochaine, raison) });
+      continue;
+    }
+    // Le plus proche des prélèvements à venir parmi les abonnements vivants.
+    const stripe = vivants
+      .map(prochainPrelevementStripe)
+      .filter((p): p is NonNullable<typeof p> => !!p)
+      .sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
+    const ecart = ecartDeDate(prochaine, stripe, aujourdHui);
+    if (ecart && stripe) {
+      const quoi = stripe.relance ? "relancera" : "prélèvera";
+      const raison = `Stripe ${quoi} ${euros(stripe.montant)} le ${dateFr(stripe.date)}, la plateforme indique le ${dateFr(prochaine.due_date)}`;
       alertes.push({
-        sale_id: saleId,
-        client: v.client,
+        ...base,
         raison,
-        prochaine: v.prochaine.due_date,
-        montant: Number(v.prochaine.amount),
+        type: TYPE_DATE,
+        title: `Dates différentes de Stripe : ${v.client}`,
+        body: `${raison}. Une date changée au crayon ne change pas Stripe : ouvre la vente et passe par « Modifier le plan ».`,
       });
     }
   }
@@ -105,21 +131,21 @@ serve(async () => {
   const { data: ceos } = await supabase.from("profiles").select("id").eq("role", "ceo");
   const depuis = new Date(maintenant - 3 * 24 * 3600 * 1000).toISOString();
   let envoyees = 0;
-  for (const a of alertes) {
+  for (const a of essai ? [] : alertes) {
     for (const ceo of ceos || []) {
       const { count } = await supabase
         .from("notifications")
         .select("id", { count: "exact", head: true })
         .eq("user_id", ceo.id)
-        .eq("type", TYPE)
+        .eq("type", a.type)
         .eq("metadata->>sale_id", a.sale_id)
         .gte("created_at", depuis);
       if ((count ?? 0) > 0) continue;
       await supabase.from("notifications").insert({
         user_id: ceo.id,
-        type: TYPE,
-        title: `Aucun prélèvement programmé : ${a.client}`,
-        body: `Prochaine échéance le ${dateFr(a.prochaine)} (${euros(a.montant)}) : ${a.raison}. Ouvre la vente pour la reprogrammer.`,
+        type: a.type,
+        title: a.title,
+        body: a.body,
         link: "/payments",
         metadata: { sale_id: a.sale_id, raison: a.raison },
       });
@@ -127,7 +153,7 @@ serve(async () => {
     }
   }
 
-  const resume = { ok: true, ventes_verifiees: ventes.size, alertes: alertes.length, notifications: envoyees, detail: alertes };
+  const resume = { ok: true, essai, ventes_verifiees: ventes.size, alertes: alertes.length, notifications: envoyees, detail: alertes };
   console.log("[controle-echeanciers]", JSON.stringify(resume));
   return new Response(JSON.stringify(resume), { headers: { "Content-Type": "application/json" } });
 });

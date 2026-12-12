@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { abonnementStripeEnCours, estNonReglee } from "@/lib/abonnementStripe";
+import { abonnementStripeEnCours, dateTenueParStripe, estNonReglee } from "@/lib/abonnementStripe";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -18,7 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { Check, RefreshCw, Trash2, Plus, CalendarIcon, Pencil, X, Save, AlertTriangle, Loader2, CreditCard, Ban, TrendingUp, CalendarClock, RotateCcw, Link2, Copy, Mail, MessageCircle, ExternalLink, CheckCircle2, Calculator } from "lucide-react";
+import { Check, RefreshCw, Trash2, Plus, CalendarIcon, Pencil, X, Save, AlertTriangle, Loader2, CreditCard, Ban, TrendingUp, CalendarClock, RotateCcw, Link2, Copy, Mail, MessageCircle, ExternalLink, CheckCircle2, Calculator, Lock } from "lucide-react";
 import ReschedulePaymentsModal from "./ReschedulePaymentsModal";
 import AdjustTotalAmountModal from "./AdjustTotalAmountModal";
 import { formatDateOnly } from "@/lib/formatDate";
@@ -158,6 +158,16 @@ export default function SaleDetailModal({
   };
 
   // --- START EDIT ---
+  // Mensualité encore due d'une vente prélevée par Stripe : sa date ne se
+  // change pas au crayon (Stripe garderait l'ancienne), on renvoie vers
+  // « Modifier le plan ».
+  const paiementEdite = payments.find((p) => p.id === editingId);
+  const dateVerrouillee = !!paiementEdite && dateTenueParStripe(paiementEdite, payments);
+  const ouvrirModifierLePlan = () => {
+    setEditingId(null);
+    setRescheduleOpen(true);
+  };
+
   const startEdit = (p: Payment) => {
     setEditingId(p.id);
     setEditData({
@@ -183,7 +193,7 @@ export default function SaleDetailModal({
       .from("payments")
       .update({
         amount: editData.amount,
-        due_date: editData.due_date,
+        due_date: dateVerrouillee ? original?.due_date : editData.due_date,
         paid_at: editData.paid_at || null,
         status: versPerduAvecStripe ? original?.status : editData.status,
         payment_method: editData.payment_method || null,
@@ -710,6 +720,17 @@ export default function SaleDetailModal({
                           />
                         </TableCell>
                         <TableCell>
+                          {dateVerrouillee ? (
+                            <div className="flex flex-col gap-0.5" title="Stripe prélève à cette date. Pour la décaler, passe par « Modifier le plan » : il refait les prélèvements Stripe aux nouvelles dates.">
+                              <span className="inline-flex items-center gap-1 text-xs text-foreground/80">
+                                <Lock className="h-3 w-3" />
+                                {editData.due_date ? format(new Date(editData.due_date), "dd/MM/yy") : "—"}
+                              </span>
+                              <button type="button" onClick={ouvrirModifierLePlan} className="block text-left text-[11px] text-primary underline-offset-2 hover:underline">
+                                Décaler via « Modifier le plan »
+                              </button>
+                            </div>
+                          ) : (
                           <Popover>
                             <PopoverTrigger asChild>
                               <Button variant="outline" size="sm" className="h-8 text-xs">
@@ -728,6 +749,7 @@ export default function SaleDetailModal({
                               />
                             </PopoverContent>
                           </Popover>
+                          )}
                         </TableCell>
                         <TableCell>
                           <Popover>
@@ -964,6 +986,17 @@ export default function SaleDetailModal({
                       <div className="grid grid-cols-2 gap-2">
                         <div className="space-y-1.5">
                           <label className="text-xs text-muted-foreground">Échéance</label>
+                          {dateVerrouillee ? (
+                            <div className="space-y-1" title="Stripe prélève à cette date. Pour la décaler, passe par « Modifier le plan » : il refait les prélèvements Stripe aux nouvelles dates.">
+                              <span className="inline-flex items-center gap-1 h-10 rounded-md border border-border px-3 text-xs text-foreground/80">
+                                <Lock className="h-3 w-3" />
+                                {editData.due_date ? format(new Date(editData.due_date), "dd/MM/yy") : "—"}
+                              </span>
+                              <button type="button" onClick={ouvrirModifierLePlan} className="block text-left text-[11px] text-primary underline-offset-2 hover:underline">
+                                Décaler via « Modifier le plan »
+                              </button>
+                            </div>
+                          ) : (
                           <Popover>
                             <PopoverTrigger asChild>
                               <Button variant="outline" size="sm" className="h-10 w-full justify-start text-xs">
@@ -982,6 +1015,7 @@ export default function SaleDetailModal({
                               />
                             </PopoverContent>
                           </Popover>
+                          )}
                         </div>
 
                         <div className="space-y-1.5">

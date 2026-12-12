@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { abonnementStripeEnCours, estNonReglee } from "./abonnementStripe";
+import { abonnementStripeEnCours, dateTenueParStripe, estNonReglee } from "./abonnementStripe";
 
 describe("abonnementStripeEnCours", () => {
   it("voit l'abonnement d'une mensualité en retard — le cas qui échappait au bouton", () => {
@@ -43,5 +43,31 @@ describe("estNonReglee", () => {
     [null, false],
   ])("« %s » → %s", (status, attendu) => {
     expect(estNonReglee({ status })).toBe(attendu);
+  });
+});
+
+describe("dateTenueParStripe", () => {
+  const echeances = [
+    { status: "paid", stripe_subscription_id: "sub_1" },
+    { status: "late", stripe_subscription_id: "sub_1" },
+    { status: "pending", stripe_subscription_id: "sub_1" },
+  ];
+
+  it("verrouille la date d'une mensualité en attente ou en retard prélevée par Stripe", () => {
+    expect(dateTenueParStripe({ status: "pending" }, echeances)).toBe(true);
+    expect(dateTenueParStripe({ status: "late" }, echeances)).toBe(true);
+  });
+
+  it("laisse modifier une mensualité déjà payée ou perdue", () => {
+    expect(dateTenueParStripe({ status: "paid" }, echeances)).toBe(false);
+    expect(dateTenueParStripe({ status: "lost" }, echeances)).toBe(false);
+  });
+
+  it("laisse modifier quand plus aucun abonnement Stripe ne prélève (virement, espèces…)", () => {
+    const sansStripe = [
+      { status: "paid", stripe_subscription_id: "sub_ancien" },
+      { status: "pending", stripe_subscription_id: null },
+    ];
+    expect(dateTenueParStripe({ status: "pending" }, sansStripe)).toBe(false);
   });
 });

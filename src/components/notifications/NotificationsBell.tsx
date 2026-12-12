@@ -19,6 +19,7 @@ function typeIcon(type: string) {
     case "call_confie":
       return PhoneForwarded;
     case "echeancier_sans_prelevement":
+    case "echeancier_date_differente_stripe":
       return CreditCard;
     case "leads_dm_affectes":
       return MessageCircle;
