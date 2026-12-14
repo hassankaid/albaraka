@@ -11,10 +11,11 @@
 // `leads.conference_date` : l'affichage et le rattachement ne peuvent donc pas
 // diverger.
 //
-// ⚠️ `theme.ts` reste le filet de sécurité. Si l'appel échoue (réseau, RLS,
-// fiche non renseignée), on retombe sur les valeurs en dur : mieux vaut une
-// date d'une semaine en retard qu'un écran vide sur une page servie à du
-// trafic publicitaire payant.
+// Filet de sécurité, si l'appel échoue (réseau, RLS, fiche non renseignée) et
+// le temps qu'il réponde : la date du dimanche à venir à 11h00, CALCULÉE, et
+// le groupe servi par la redirection `r-sms` (voir `theme.ts`). Jusqu'au
+// 14/12/2026, ce filet était écrit en dur et datait du 30/08 : date du 30 août
+// et groupe de cette conférence-là.
 //
 // Appel en fetch direct plutôt qu'avec le client Supabase : le module tunnels
 // est volontairement autonome, et `api.ts` fait déjà exactement pareil.
@@ -51,6 +52,33 @@ export function formatDateLabel(date: string, heure: string | null): string {
   return `${jour.charAt(0).toUpperCase()}${jour.slice(1)} à ${h}h${m}`;
 }
 
+/**
+ * Dimanche de la conférence sur laquelle on inscrit, calculé à l'heure de
+ * Paris : aujourd'hui si on est dimanche avant 11h00, sinon le dimanche
+ * suivant. Même règle que `conference_courante()` avec l'heure par défaut.
+ */
+export function dimancheAVenir(maintenant: Date = new Date()): string {
+  const parties = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", hourCycle: "h23", weekday: "short",
+  }).formatToParts(maintenant);
+  const val = (t: string) => parties.find((p) => p.type === t)?.value ?? "";
+  const jours = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const jourSemaine = jours.indexOf(val("weekday"));
+  const heure = Number(val("hour"));
+  let ecart = (7 - jourSemaine) % 7;
+  if (ecart === 0 && heure >= 11) ecart = 7;
+  const d = new Date(Date.UTC(Number(val("year")), Number(val("month")) - 1, Number(val("day")) + ecart, 12));
+  return d.toISOString().slice(0, 10);
+}
+
+function conferenceDeSecours(): ConferenceCourante {
+  return {
+    dateLabel: formatDateLabel(dimancheAVenir(), "11:00:00"),
+    whatsappGroupUrl: CONFERENCE.whatsappGroupUrl,
+  };
+}
+
 export async function fetchConferenceCourante(signal?: AbortSignal): Promise<ConferenceCourante | null> {
   const res = await fetch(RPC_URL, {
     method: "POST",
@@ -77,14 +105,11 @@ export async function fetchConferenceCourante(signal?: AbortSignal): Promise<Con
 
 /**
  * Date et groupe WhatsApp de la conférence en cours d'inscription.
- * Rend d'abord les valeurs de `theme.ts`, puis celles de la base dès qu'elles
+ * Rend d'abord le filet de secours, puis les valeurs de la base dès qu'elles
  * arrivent : la page ne montre jamais de trou pendant le chargement.
  */
 export function useConference(): ConferenceCourante {
-  const [conf, setConf] = useState<ConferenceCourante>({
-    dateLabel: CONFERENCE.dateLabel,
-    whatsappGroupUrl: CONFERENCE.whatsappGroupUrl,
-  });
+  const [conf, setConf] = useState<ConferenceCourante>(conferenceDeSecours);
 
   useEffect(() => {
     const ctrl = new AbortController();

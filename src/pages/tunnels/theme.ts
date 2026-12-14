@@ -42,20 +42,21 @@ export const T = {
 
 // Config « conférence ».
 //
-// ⚠️ `dateLabel` et `whatsappGroupUrl` ne pilotent PLUS l'affichage : depuis le
-// 30/08/2026, les pages lisent la fiche de la conférence en base via
-// `lib/conference.ts` → `conference_courante()`, qui bascule d'elle-même sur le
-// dimanche suivant à l'heure de début. Les groupes des semaines à venir se
-// renseignent dans /admin/conferences.
+// La date et le groupe WhatsApp affichés viennent de la fiche de la conférence
+// en base (`lib/conference.ts` → `conference_courante()`), qui bascule d'elle-
+// même sur le dimanche suivant à l'heure de début. Les groupes des semaines à
+// venir se renseignent dans /admin/conferences.
 //
-// Ces deux valeurs restent le FILET : si l'appel échoue (réseau, fiche vide),
-// mieux vaut afficher une date d'une semaine en retard qu'un écran vide sur une
-// page servie à du trafic publicitaire payant. Les garder à jour de temps en
-// temps ne coûte rien ; les oublier ne casse rien tant que la base répond.
+// `whatsappGroupUrl` n'est que le SECOURS, le temps que la base réponde ou si
+// elle ne répond pas. Jusqu'au 14/12/2026, c'était le lien en dur du groupe du
+// 30/08 (avec la date du 30 août) : un prospect venu d'une pub Snap le 13/12 y
+// a atterri, et ce vieux groupe comptait 99 membres. Le secours passe
+// désormais par la redirection `r-sms`, qui sert côté serveur le groupe de la
+// conférence en cours : il ne peut plus vieillir. La date de secours, elle,
+// est calculée (dimanche à venir, 11h00) dans `lib/conference.ts`.
 export const CONFERENCE = {
-  dateLabel: "Dimanche 30 août 2026 à 11h00",
   tz: "heure de Paris",
-  whatsappGroupUrl: "https://chat.whatsapp.com/BwBWVsHhM0Y0Fb37USMZS3",
+  whatsappGroupUrl: "https://ktvszjzryabjgxyobtyc.supabase.co/functions/v1/r-sms",
   // Événement Calendly (tunnel VSL — agenda sous la vidéo).
   // ⚠️ null = l'agenda est remplacé par un panneau « ouvre très bientôt ».
   // Le round-robin d'origine avait été supprimé lors de la réduction des

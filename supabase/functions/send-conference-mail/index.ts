@@ -45,7 +45,10 @@ const REPLY_TO = ["sidali@albarakaecosysteme.com"];
 // Filets, utilisés seulement si la fiche est incomplète. Un e-mail sans bouton
 // vaut moins qu'un e-mail dont le bouton mène au groupe de la semaine passée,
 // mais les deux valent mieux qu'un envoi qui échoue.
-const WHATSAPP_DEFAUT = "https://chat.whatsapp.com/BwBWVsHhM0Y0Fb37USMZS3";
+// Secours si la fiche de la conférence n'a pas de groupe : la redirection r-sms
+// sert le groupe de la conférence en cours. Jusqu'au 14/12/2026, c'était le
+// lien en dur du groupe du 30/08, où atterrissaient des inscrits récents.
+const WHATSAPP_DEFAUT = "https://ktvszjzryabjgxyobtyc.supabase.co/functions/v1/r-sms";
 const HEURE_DEFAUT = "11h00";
 
 // Le lien de désabonnement doit rester joignable : la route /unsubscribe
