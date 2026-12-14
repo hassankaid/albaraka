@@ -159,17 +159,41 @@ def objet_json(texte):
 
 # ---------------------------------------------------------------- son
 PART_AUDIBLE_MIN = 0.10  # un appel normal : 60 à 80 % ; un micro qui ne capte rien : moins de 5 %
+# Un enregistrement juste trop BAS n'est pas vide (14/12/2026 : deux appels de Sabrina, enregistreur
+# Windows et WhatsApp, parole vers −45 dB sur un fond muet, refusés alors qu'on les entend bien en
+# montant le son). On le remonte avant le contrôle et la transcription.
+NIVEAU_CIBLE_DB = -20.0  # les passages les plus forts (2 %) ramenés à ce niveau
+GAIN_MAX_DB = 30.0
+CONTRASTE_MIN_DB = 20.0  # la parole doit ressortir du fond : un micro mort (souffle régulier) n'est pas remonté
 
 
-def part_audible(wav):
-    """La part de l'enregistrement où l'on entend quelque chose (tranches de 50 ms au-dessus de −40 dB)."""
+def niveaux_db(wav):
+    """Le niveau de chaque tranche de 50 ms, en dB."""
     a, sr = lire_wav(wav)
     n = max(1, int(sr * 0.05))
     if len(a) < n:
-        return 0.0
+        return np.array([])
     tranches = (np.asarray(a[:len(a) // n * n], dtype=np.float32) / 32768).reshape(-1, n)  # lire_wav rend des entiers 16 bits
     rms = np.sqrt((tranches ** 2).mean(axis=1))
-    return float((rms > 0.01).mean())
+    return 20 * np.log10(np.maximum(rms, 1e-9))
+
+
+def gain_necessaire(db):
+    """Le gain (dB) qui remet un enregistrement trop bas à un niveau normal ; 0 pour un enregistrement
+    normal, et 0 aussi quand rien ne ressort du fond (on ne fait pas passer un micro mort pour un appel)."""
+    if not len(db):
+        return 0.0
+    haut, fond = np.percentile(db, 98), np.percentile(db, 10)
+    if haut - fond < CONTRASTE_MIN_DB:
+        return 0.0
+    return float(min(GAIN_MAX_DB, max(0.0, NIVEAU_CIBLE_DB - haut)))
+
+
+def part_audible(db, gain=0.0):
+    """La part de l'enregistrement où l'on entend quelque chose (tranches au-dessus de −40 dB, une fois remonté)."""
+    if not len(db):
+        return 0.0
+    return float((db + gain > -40).mean())
 
 
 def duree_du_son(chemin):
@@ -197,11 +221,20 @@ def preparer_son(source):
         raise ValueError("Le fichier ne contient pas de son lisible.")
     if duree > DUREE_MAX_S:
         raise ValueError(f"L'appel dure {int(duree // 60)} min : la limite est de 90 min.")
-    if part_audible(wav) < PART_AUDIBLE_MIN:
+    db = niveaux_db(wav)
+    gain = gain_necessaire(db)
+    if part_audible(db, gain) < PART_AUDIBLE_MIN:
         # sans ce contrôle, la transcription « invente » des mots sur du silence et l'erreur tombe plus loin,
         # avec un message trompeur (essai du 03/12/2026 : micro qui n'avait rien capté)
         raise ValueError("On n'entend presque rien dans cet enregistrement : le micro n'a pas capté les voix. "
                          "Vérifie le volume et refais l'enregistrement.")
+    if gain >= 1:
+        # la transcription et l'écoute partent du son remonté ; le limiteur évite la saturation des pics
+        remonte = f"{DOSSIER}/appel_remonte.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-af", f"volume={gain:.1f}dB,alimiter=limit=0.95",
+                        "-ac", "1", "-ar", "16000", remonte], check=True)
+        os.replace(remonte, wav)
+        print(f"son trop bas : remonté de {gain:.1f} dB", flush=True)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-b:a", "48k", mp3], check=True)
     return duree, wav, mp3
 
