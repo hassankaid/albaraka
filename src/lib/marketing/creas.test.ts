@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { bornesPeriode, nomPub, regrouper, total, trier, type PubBrute } from "./creas";
+import { bornesPeriode, libelleConference, lireChoix, NOM_PLATEFORME, nomPub, regrouper, total, trier, type PubBrute } from "./creas";
 
 const pub = (p: Partial<PubBrute>): PubBrute => ({
   plateforme: "snap", pub_id: "a", pub_nom: "Vidéo 4", groupe_nom: null, campagne_nom: null,
@@ -62,5 +62,22 @@ describe("périodes", () => {
 
   it("le 1er du mois, le mois en cours se réduit à ce jour", () => {
     expect(bornesPeriode("mois", new Date("2026-12-01T10:00:00Z"))).toEqual({ from: "2026-12-01", to: "2026-12-01" });
+  });
+});
+
+describe("choix « Conférence du … »", () => {
+  const le15decembre = new Date("2026-12-15T12:00:00Z");
+  it("lit une conférence ou une période", () => {
+    expect(lireChoix("conf:2026-12-13", le15decembre)).toEqual({ mode: "conference", date: "2026-12-13" });
+    expect(lireChoix("7j", le15decembre)).toEqual({ mode: "periode", from: "2026-12-08", to: "2026-12-14" });
+  });
+
+  it("n'écrit l'année que si elle diffère", () => {
+    expect(libelleConference("2026-12-13", le15decembre)).toBe("Conférence du 13/12");
+    expect(libelleConference("2027-01-03", le15decembre)).toBe("Conférence du 03/01/2027");
+  });
+
+  it("nomme la plateforme Google", () => {
+    expect(NOM_PLATEFORME.google).toBe("Google");
   });
 });

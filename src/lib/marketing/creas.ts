@@ -11,7 +11,9 @@
 // Une pub sans nom connu reste seule, sous son identifiant.
 // ─────────────────────────────────────────────────────────────────────────
 
-export type Plateforme = "meta" | "snap";
+// « google » n'existe que pour une conférence : Google ne transmet pas
+// l'identifiant de la pub, ses ventes tiennent sur une seule ligne.
+export type Plateforme = "meta" | "snap" | "google";
 
 /** Ligne brute renvoyée par `marketing_par_crea`. */
 export interface PubBrute {
@@ -51,7 +53,7 @@ export interface LigneCrea {
   tauxInscription: number | null;
 }
 
-export const NOM_PLATEFORME: Record<Plateforme, string> = { meta: "Meta", snap: "Snapchat" };
+export const NOM_PLATEFORME: Record<Plateforme, string> = { meta: "Meta", snap: "Snapchat", google: "Google" };
 
 export function nomPub(p: Pick<PubBrute, "pub_id" | "pub_nom">): string {
   if (p.pub_nom?.trim()) return p.pub_nom.trim();
@@ -163,4 +165,26 @@ export function bornesPeriode(p: PeriodeCrea, maintenant = new Date()): { from: 
   if (p === "mois") return { from: premier, to: hier < premier ? premier : hier };
   const finPrec = decaler(premier, -1);
   return { from: finPrec.slice(0, 8) + "01", to: finPrec };
+}
+
+// ── Choix « Conférence du … » (15/12/2026) ──────────────────────────────
+//
+// Une période lit par cohorte (les ventes des leads arrivés pendant la période) ;
+// une conférence lit ses ventes à elle, quelle que soit la date d'arrivée du lead.
+// Même lecture que la vue « Par conférence » : les deux totaux concordent.
+
+export type SelectionCrea =
+  | { mode: "periode"; from: string; to: string }
+  | { mode: "conference"; date: string };
+
+/** Valeur de la liste déroulante : une période, ou « conf:AAAA-MM-JJ ». */
+export function lireChoix(choix: string, maintenant = new Date()): SelectionCrea {
+  if (choix.startsWith("conf:")) return { mode: "conference", date: choix.slice(5) };
+  return { mode: "periode", ...bornesPeriode(choix as PeriodeCrea, maintenant) };
+}
+
+/** « Conférence du 13/12 » ; l'année seulement si ce n'est pas celle de `maintenant`. */
+export function libelleConference(date: string, maintenant = new Date()): string {
+  const [a, m, j] = date.split("-");
+  return `Conférence du ${j}/${m}${a === jourParis(maintenant).slice(0, 4) ? "" : `/${a}`}`;
 }
