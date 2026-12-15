@@ -2503,6 +2503,14 @@ async function handleInvoiceFailed(
   obj: Record<string, unknown>,
 ): Promise<void> {
   const metadata = (obj.metadata as Record<string, string>) || {};
+  // Refus d'un « Déclencher maintenant » : l'échéance n'est pas en retard pour
+  // autant, Stripe la prélèvera à sa date. La passer « late » ici faisait
+  // ensuite tomber le vrai refus Stripe sur la mensualité du mois suivant
+  // (cas du 15/12/2026). On ne touche à rien.
+  if (metadata.trigger === "manual_admin") {
+    console.log(`[payment_failed] déclenchement manuel refusé pour ${metadata.payment_id}, statut inchangé`);
+    return;
+  }
   if (metadata.payment_id) {
     await supabase.from("payments").update({ status: "late" }).eq("id", metadata.payment_id);
     return;
@@ -2513,11 +2521,19 @@ async function handleInvoiceFailed(
   const paymentIntentId = extractId(obj.payment_intent);
   if (!subscriptionId) return;
 
+  // La plus ancienne échéance non payée qui ne porte pas déjà une AUTRE facture
+  // Stripe. Avant le 15/12/2026 on ne prenait que les « pending » : une
+  // échéance déjà « late » sans facture (refus d'un déclenchement manuel) était
+  // sautée et le refus tombait sur la mensualité du mois suivant.
+  const filtreFacture = invoiceId
+    ? `stripe_invoice_id.is.null,stripe_invoice_id.eq.${invoiceId}`
+    : "stripe_invoice_id.is.null";
   const { data: pendings } = await supabase
     .from("payments")
     .select("id")
     .eq("stripe_subscription_id", subscriptionId)
-    .eq("status", "pending")
+    .in("status", ["pending", "late"])
+    .or(filtreFacture)
     .order("payment_number", { ascending: true })
     .limit(1);
 

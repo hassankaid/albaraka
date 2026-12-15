@@ -2,8 +2,13 @@
 // trigger-installment-now
 //
 // Déclenche MANUELLEMENT le prélèvement de la prochaine mensualité pending
-// d'une vente, et décale les mensualités suivantes de -1 mois pour conserver
-// l'espacement mensuel à partir de la nouvelle date du paiement.
+// d'une vente. Les mensualités suivantes GARDENT LEURS DATES.
+//
+// 15/12/2026 : jusqu'ici, les suivantes reculaient toujours d'un mois (pensé
+// pour un client qui paie un mois en avance). Déclenché le jour même de
+// l'échéance, ça avançait la mensualité suivante à aujourd'hui et le nouvel
+// abonnement Stripe allait la prélever dans l'heure : double prélèvement évité
+// de justesse à la main. Désormais : on prélève celle-ci, rien d'autre ne bouge.
 //
 // Workflow :
 //  1. Auth CEO uniquement
@@ -15,14 +20,20 @@
 //  5. Crée un PaymentIntent off-session immédiat (confirm=true, off_session=true)
 //     - Sur échec (carte refusée, 3DS requis) : RIEN n'est modifié, retour erreur claire
 //  6. Marque la row payment comme paid + stocke stripe_payment_intent_id
-//  7. UPDATE due_date -= 1 mois pour TOUTES les rows pending suivantes (cascade)
-//  8. Annule l'ancienne Stripe Subscription (si elle existe)
+//  7. (plus de décalage des dates suivantes)
+//  8. Annule l'ancienne Stripe Subscription (si elle existe), pour qu'elle ne
+//     re-prélève pas la mensualité qu'on vient d'encaisser
 //  9. Crée une NOUVELLE Stripe Subscription pour les remaining pending avec :
-//       billing_cycle_anchor = nouvelle due_date #(next)
-//       cancel_at            = nouvelle due_date #(last) + 24h
+//       1er prélèvement = due_date de la suivante (inchangée)
+//       cancel_at       = frontière de cycle après la dernière
 //       montant              = remaining[0].amount (suppose montants égaux)
 //     → Stripe prélève automatiquement aux nouvelles dates puis s'arrête tout seul
 // 10. UPDATE stripe_subscription_id des rows pending restantes vers la nouvelle sub
+// 11. Génère la facture client de la mensualité encaissée
+//
+// Refus AVANT tout prélèvement (rien n'est touché) : montants des suivantes
+// différents, suivante déjà due, ou facture Stripe déjà en cours sur
+// l'abonnement (Stripe est en train de prélever : risque de doublon).
 //
 // Body : { payment_id: string }
 //
@@ -43,7 +54,8 @@
 //     error_code: "payment_not_found" | "payment_not_pending"
 //               | "not_next_pending" | "no_stripe_customer"
 //               | "no_payment_method" | "payment_failed"
-//               | "amounts_differ" | "internal",
+//               | "amounts_differ" | "next_already_due"
+//               | "stripe_invoice_in_progress" | "internal",
 //     message: string,
 //     checkout_url?: string,                 // si no_payment_method
 //     stripe_error_code?: string,             // si payment_failed
@@ -186,20 +198,6 @@ async function findDefaultPaymentMethod(key: string, customerId: string): Promis
 
 // ─── Date helpers ──────────────────────────────────────────────────────────
 
-// Soustrait 1 mois calendaire d'une date YYYY-MM-DD en restant strictement au
-// même jour du mois quand c'est possible. Si le mois précédent n'a pas ce jour
-// (ex: 31/03 → 28/02 ou 29/02), on prend le dernier jour du mois précédent.
-function subtractOneMonth(dateYmd: string): string {
-  const [y, m, d] = dateYmd.split("-").map(Number);
-  let newY = y;
-  let newM = m - 1;
-  if (newM === 0) { newM = 12; newY = y - 1; }
-  // Trouve le dernier jour du nouveau mois
-  const lastDayOfNewMonth = new Date(Date.UTC(newY, newM, 0)).getUTCDate();
-  const newD = Math.min(d, lastDayOfNewMonth);
-  return `${newY}-${String(newM).padStart(2, "0")}-${String(newD).padStart(2, "0")}`;
-}
-
 // Convertit YYYY-MM-DD en timestamp UNIX UTC à 12:00 (évite les bugs DST en bord)
 function ymdToEpoch(ymd: string, hour = 12): number {
   const [y, m, d] = ymd.split("-").map(Number);
@@ -314,7 +312,27 @@ serve(async (req) => {
         next_pending_due: pending[0]?.due_date ?? null,
       }, 400);
     }
-    const remaining = pending.slice(1); // payments à reschedule (toutes celles APRÈS celle qu'on charge)
+    const remaining = pending.slice(1); // les suivantes : leurs dates ne bougent pas
+
+    // ── 3b. Refus avant tout prélèvement ──
+    const todayYmdAvant = new Date().toISOString().slice(0, 10);
+    if (remaining.length > 0 && remaining[0].due_date <= todayYmdAvant) {
+      return json({
+        ok: false,
+        error_code: "next_already_due",
+        message: "La mensualité suivante est déjà due. Rien n'a été prélevé : passe par « Modifier le plan ».",
+      });
+    }
+    if (remaining.length > 0) {
+      const premier = Number(remaining[0].amount);
+      if (!remaining.every((r) => Math.abs(Number(r.amount) - premier) < 0.011)) {
+        return json({
+          ok: false,
+          error_code: "amounts_differ",
+          message: "Les mensualités suivantes n'ont pas toutes le même montant. Rien n'a été prélevé : passe par « Modifier le plan ».",
+        });
+      }
+    }
 
     // ── 4. Find Stripe customer ──
     // On essaye d'abord avec stripe_subscription_id de la row, sinon de n'importe
@@ -331,6 +349,24 @@ serve(async (req) => {
       }, 400);
     }
     const { customerId, mode: stripeMode, key: stripeKey } = ctx;
+
+    // Stripe a déjà commencé à prélever cette mensualité (facture en brouillon
+    // ou ouverte sur l'abonnement) : prélever en plus ferait un doublon.
+    if (candidateSubId) {
+      for (const statut of ["draft", "open"]) {
+        const f = await stripeGet(stripeKey, `/invoices?subscription=${candidateSubId}&status=${statut}&limit=3`);
+        const enCours = (f.data?.data || []).filter((i: any) => Number(i.amount_due) > 0);
+        if (enCours.length > 0) {
+          return json({
+            ok: false,
+            error_code: "stripe_invoice_in_progress",
+            message: statut === "open"
+              ? "Stripe a déjà tenté ce prélèvement et il a échoué. Rien n'a été prélevé : utilise « Relancer le prélèvement »."
+              : "Stripe est déjà en train de prélever cette mensualité. Rien n'a été prélevé, pour éviter un doublon.",
+          });
+        }
+      }
+    }
 
     // ── 5. Get default payment method ──
     const pmId = await findDefaultPaymentMethod(stripeKey, customerId);
@@ -384,15 +420,23 @@ serve(async (req) => {
 
     if (!piRes.ok || piRes.data?.status !== "succeeded") {
       const err = piRes.data?.error || piRes.data?.last_payment_error || {};
+      const libelles: Record<string, string> = {
+        expired_card: "La carte du client a expiré.",
+        restricted_card: "La banque bloque cette carte (carte expirée, opposée ou restreinte).",
+        insufficient_funds: "Fonds insuffisants sur la carte.",
+        authentication_required: "La banque demande une validation du client (3D Secure).",
+        card_declined: "La carte a été refusée par la banque.",
+      };
+      const libelle = libelles[err?.decline_code] || libelles[err?.code] || err?.message;
       return json({
         ok: false,
         error_code: "payment_failed",
-        message: err?.message || `PaymentIntent non succeeded (status=${piRes.data?.status})`,
+        message: `${libelle || `Paiement non abouti (statut ${piRes.data?.status})`} Rien n'a été modifié : l'échéance reste en attente et Stripe la prélèvera à sa date.`,
         stripe_error_code: err?.code,
         stripe_decline_code: err?.decline_code,
         payment_intent_id: piRes.data?.id || null,
         payment_intent_status: piRes.data?.status || null,
-      }, 402);
+      });
     }
 
     const paymentIntentId = String(piRes.data.id);
@@ -417,21 +461,20 @@ serve(async (req) => {
       .eq("id", paymentId);
     if (updPayErr) throw updPayErr;
 
-    // ── 8. Reschedule remaining: due_date -= 1 mois ──
-    const reschedule: { id: string; old_due_date: string; new_due_date: string; amount: number }[] = [];
-    for (const r of remaining) {
-      const newDate = subtractOneMonth(r.due_date);
-      const { error: rErr } = await sb
-        .from("payments")
-        .update({ due_date: newDate, updated_at: nowIso })
-        .eq("id", r.id);
-      if (rErr) throw rErr;
-      reschedule.push({
-        id: r.id,
-        old_due_date: r.due_date,
-        new_due_date: newDate,
-        amount: Number(r.amount),
+    // ── 8. Les suivantes gardent leurs dates (plus de décalage d'un mois) ──
+    const reschedule: { id: string; old_due_date: string; new_due_date: string; amount: number }[] =
+      remaining.map((r) => ({ id: r.id, old_due_date: r.due_date, new_due_date: r.due_date, amount: Number(r.amount) }));
+
+    // ── 8b. Facture client de la mensualité encaissée ──
+    try {
+      const fr = await fetch(`${SUPABASE_URL}/functions/v1/generate-client-invoice`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${SERVICE_ROLE_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ payment_id: paymentId, send_email: true }),
       });
+      if (!fr.ok) console.error(`[trigger-installment-now] facture client ${fr.status}: ${await fr.text()}`);
+    } catch (e) {
+      console.error("[trigger-installment-now] facture client", e);
     }
 
     // ── 9. Annule l'ancienne sub Stripe ──

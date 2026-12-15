@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Calendar } from "@/components/ui/calendar";
-import { RefreshCw, Check, CreditCard, AlertTriangle, CircleDollarSign, Search, Inbox, ChevronLeft, ChevronRight, Phone, MessageSquare, MoreHorizontal, Clock, XCircle, CalendarIcon, ListOrdered, Save, X as XIcon, Loader2, FileText, Link as LinkIcon, Download, Archive, Zap, Copy, ExternalLink, ArrowRight, Scale, RotateCcw } from "lucide-react";
+import { RefreshCw, Check, CreditCard, AlertTriangle, CircleDollarSign, Search, Inbox, ChevronLeft, ChevronRight, Phone, MessageSquare, MoreHorizontal, Clock, XCircle, CalendarIcon, ListOrdered, Save, X as XIcon, Loader2, FileText, Link as LinkIcon, Download, Archive, Zap, Copy, ExternalLink, Scale, RotateCcw } from "lucide-react";
 import JSZip from "jszip";
 import { formatDateOnly } from "@/lib/formatDate";
 import { format } from "date-fns";
@@ -23,18 +23,6 @@ import PaymentScheduleModal from "@/components/payments/PaymentScheduleModal";
 import RelancerPrelevementDialog from "@/components/payments/RelancerPrelevementDialog";
 import ClientInvoiceModal from "@/components/payments/ClientInvoiceModal";
 import RecouvrementDialog from "@/components/payments/RecouvrementDialog";
-
-// Soustrait 1 mois calendaire d'un YYYY-MM-DD (clamp sur le dernier jour si
-// jour absent du mois précédent). Aligné sur l'edge function trigger-installment-now.
-function subtractOneMonthYmd(ymd: string): string {
-  const [y, m, d] = ymd.split("-").map(Number);
-  let newY = y;
-  let newM = m - 1;
-  if (newM === 0) { newM = 12; newY = y - 1; }
-  const lastDayOfNewMonth = new Date(Date.UTC(newY, newM, 0)).getUTCDate();
-  const newD = Math.min(d, lastDayOfNewMonth);
-  return `${newY}-${String(newM).padStart(2, "0")}-${String(newD).padStart(2, "0")}`;
-}
 
 interface PaymentRow {
   id: string;
@@ -262,7 +250,7 @@ export default function Payments() {
         toast({
           title: `Mensualité ${p.payment_number} prélevée`,
           description: remCount > 0
-            ? `${(res.amount_charged ?? 0).toLocaleString("fr-FR")} € chargés. ${remCount} mensualité(s) décalée(s) de -1 mois.`
+            ? `${(res.amount_charged ?? 0).toLocaleString("fr-FR")} € chargés. Les ${remCount} mensualité(s) suivante(s) gardent leurs dates.`
             : `${(res.amount_charged ?? 0).toLocaleString("fr-FR")} € chargés. Vente complètement payée.`,
         });
         setTriggerConfirm(null);
@@ -289,21 +277,6 @@ export default function Payments() {
       toast({ title: "Erreur", description: msg, variant: "destructive" });
     }
   }
-
-  // Aperçu du décalage à montrer dans la modale de confirmation.
-  const triggerPreview = useMemo(() => {
-    if (!triggerConfirm || !triggerConfirm.sale_id) return [];
-    return allPayments
-      .filter((p) => p.sale_id === triggerConfirm.sale_id && p.status === "pending" && p.due_date > triggerConfirm.due_date)
-      .sort((a, b) => a.due_date.localeCompare(b.due_date))
-      .map((p) => ({
-        id: p.id,
-        payment_number: p.payment_number,
-        total_payments: p.total_payments,
-        old_due_date: p.due_date,
-        new_due_date: subtractOneMonthYmd(p.due_date),
-      }));
-  }, [triggerConfirm, allPayments]);
 
   // Inline update handler (CEO only). Refetch après update pour avoir la
   // bonne valeur (avec cascade commissions appliquée côté DB).
@@ -1360,40 +1333,15 @@ export default function Payments() {
                 {triggerConfirm ? Number(triggerConfirm.amount).toLocaleString("fr-FR") : 0} €
               </strong>{" "}
               immédiatement sur sa carte enregistrée chez Stripe.
-              {triggerPreview.length > 0 && (
-                <>
-                  {" "}Les <strong>{triggerPreview.length} mensualité(s) suivante(s)</strong> seront
-                  décalées de <strong>-1 mois</strong> pour conserver l'espacement mensuel.
-                </>
-              )}
+              {" "}Les mensualités suivantes <strong>gardent leurs dates</strong>.
             </DialogDescription>
           </DialogHeader>
-
-          {triggerPreview.length > 0 && (
-            <div className="rounded-md border border-border/50 bg-secondary/40 p-3 space-y-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-2">
-                Nouveau planning
-              </div>
-              {triggerPreview.map((r) => (
-                <div key={r.id} className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">
-                    Mensualité {r.payment_number}/{r.total_payments}
-                  </span>
-                  <span className="flex items-center gap-1.5 font-mono">
-                    <span className="text-muted-foreground line-through">{formatDateOnly(r.old_due_date)}</span>
-                    <ArrowRight className="h-3 w-3 text-primary" />
-                    <span className="text-foreground font-semibold">{formatDateOnly(r.new_due_date)}</span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
 
           <div className="flex items-start gap-2 p-2.5 rounded-md bg-amber-500/5 border border-amber-500/20 text-[11px] leading-relaxed">
             <AlertTriangle className="h-3.5 w-3.5 text-amber-400 mt-0.5 shrink-0" />
             <div className="text-foreground/80">
-              L'ancienne souscription Stripe sera annulée et remplacée par une nouvelle avec
-              le cycle décalé. Si la carte est refusée, <strong>rien ne sera modifié</strong>.
+              Stripe ne prélèvera pas une deuxième fois cette mensualité. Si la carte est refusée,{" "}
+              <strong>rien ne sera modifié</strong> : l'échéance reste en attente et Stripe la prélèvera à sa date.
             </div>
           </div>
 

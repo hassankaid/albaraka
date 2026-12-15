@@ -100,8 +100,8 @@ export function useRecalculatePayments() {
 /**
  * Déclenche MANUELLEMENT le prélèvement de la prochaine mensualité pending
  * d'une vente (CEO uniquement). Charge la carte enregistrée via PaymentIntent
- * off-session puis décale toutes les mensualités suivantes de -1 mois, en
- * recréant la Stripe Subscription avec le nouveau cycle.
+ * off-session. Les mensualités suivantes gardent leurs dates (l'abonnement
+ * Stripe est recréé à l'identique pour ne pas re-prélever celle-ci).
  *
  * Retour OK : { ok: true, payment_intent_id, amount_charged, reschedule[],
  *               old_subscription_id, new_subscription_id, stripe_mode }
