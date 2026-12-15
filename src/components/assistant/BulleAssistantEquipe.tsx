@@ -3,7 +3,9 @@
 // leads) et le CEO. Elle pose ses questions en français ; l'edge function
 // assistant-equipe lit les vrais chiffres (fonctions ae_*, lecture seule, rien
 // sur l'argent) et répond. La conversation tient tant que l'onglet est ouvert.
-import { useEffect, useRef, useState } from "react";
+// Le bouton se déplace en le faisant glisser (demande de Sidali, 15/12/2026 :
+// il cachait le bouton « Com. » des ventes) ; sa place est gardée dans le navigateur.
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as PointerEventReact } from "react";
 import ReactMarkdown from "react-markdown";
 import { BarChart3, Loader2, RotateCcw, Send, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -27,6 +29,65 @@ export const SUGGESTIONS = [
 ];
 
 const CLE = "assistant-equipe-conversation";
+const CLE_POSITION = "assistant-equipe-position";
+
+/** Place du bouton : distance en pixels au bord droit et au bord bas de l'écran. */
+export interface PositionBulle {
+  droite: number;
+  bas: number;
+}
+
+export const TAILLE_BOUTON = 56;
+const BORD = 8; // le bouton ne sort jamais de l'écran
+const ESPACE = 16; // entre le bouton et la fenêtre de discussion
+const SEUIL_GLISSER = 5; // en dessous, c'est un clic
+export const POSITION_DEFAUT: PositionBulle = { droite: 24, bas: 24 };
+
+/** Ramène le bouton à l'intérieur de l'écran (après un glisser ou un redimensionnement). */
+export function bornerPosition(p: PositionBulle, largeur: number, hauteur: number): PositionBulle {
+  const borne = (v: number, max: number) => Math.round(Math.min(Math.max(v, BORD), Math.max(BORD, max)));
+  return {
+    droite: borne(p.droite, largeur - TAILLE_BOUTON - BORD),
+    bas: borne(p.bas, hauteur - TAILLE_BOUTON - BORD),
+  };
+}
+
+/** La fenêtre de discussion s'ouvre du côté où il y a de la place : au-dessus ou en dessous du bouton, calée à gauche ou à droite. */
+export function placerFenetre(p: PositionBulle, largeur: number, hauteur: number): CSSProperties {
+  const largeurFenetre = Math.min(420, largeur - 2 * BORD);
+  const gauche = largeur - p.droite - TAILLE_BOUTON;
+  const haut = hauteur - p.bas - TAILLE_BOUTON;
+  const style: CSSProperties = { width: largeurFenetre };
+
+  if (gauche + TAILLE_BOUTON / 2 >= largeur / 2) {
+    style.right = Math.max(BORD, Math.min(p.droite, largeur - largeurFenetre - BORD));
+  } else {
+    style.left = Math.max(BORD, Math.min(gauche, largeur - largeurFenetre - BORD));
+  }
+
+  if (haut + TAILLE_BOUTON / 2 >= hauteur / 2) {
+    style.bottom = p.bas + TAILLE_BOUTON + ESPACE;
+    style.height = Math.min(640, hauteur - (style.bottom as number) - BORD);
+  } else {
+    style.top = haut + TAILLE_BOUTON + ESPACE;
+    style.height = Math.min(640, hauteur - (style.top as number) - BORD);
+  }
+  return style;
+}
+
+function lirePosition(): PositionBulle {
+  try {
+    const v = JSON.parse(localStorage.getItem(CLE_POSITION) || "null");
+    if (v && Number.isFinite(v.droite) && Number.isFinite(v.bas)) return { droite: v.droite, bas: v.bas };
+  } catch {
+    /* rien d'enregistré */
+  }
+  return POSITION_DEFAUT;
+}
+
+function tailleEcran() {
+  return { largeur: window.innerWidth, hauteur: window.innerHeight };
+}
 
 /** Qui voit la bulle : le CEO et la personne qui attribue les leads. */
 export function peutVoirAssistant(profile: { role?: string | null; can_assign_leads?: boolean | null } | null | undefined) {
@@ -85,6 +146,68 @@ export default function BulleAssistantEquipe() {
   const fil = useRef<HTMLDivElement>(null);
   const champ = useRef<HTMLTextAreaElement>(null);
 
+  // Déplacement du bouton
+  const [ecran, setEcran] = useState(tailleEcran);
+  const [position, setPosition] = useState<PositionBulle>(() => {
+    const { largeur, hauteur } = tailleEcran();
+    return bornerPosition(lirePosition(), largeur, hauteur);
+  });
+  const glisser = useRef<{ x: number; y: number; depart: PositionBulle; bouge: boolean } | null>(null);
+  const vientDeGlisser = useRef(false);
+
+  useEffect(() => {
+    const surRedimension = () => {
+      const t = tailleEcran();
+      setEcran(t);
+      setPosition((p) => bornerPosition(p, t.largeur, t.hauteur));
+    };
+    window.addEventListener("resize", surRedimension);
+    return () => window.removeEventListener("resize", surRedimension);
+  }, []);
+
+  const debutGlisser = useCallback((e: PointerEventReact<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    glisser.current = { x: e.clientX, y: e.clientY, depart: position, bouge: false };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  }, [position]);
+
+  const pendantGlisser = useCallback((e: PointerEventReact<HTMLButtonElement>) => {
+    const g = glisser.current;
+    if (!g) return;
+    const dx = e.clientX - g.x;
+    const dy = e.clientY - g.y;
+    if (!g.bouge && Math.hypot(dx, dy) < SEUIL_GLISSER) return;
+    g.bouge = true;
+    const t = tailleEcran();
+    setPosition(bornerPosition({ droite: g.depart.droite - dx, bas: g.depart.bas - dy }, t.largeur, t.hauteur));
+  }, []);
+
+  const finGlisser = useCallback((e: PointerEventReact<HTMLButtonElement>) => {
+    const g = glisser.current;
+    glisser.current = null;
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    if (!g?.bouge) return;
+    vientDeGlisser.current = true; // le clic qui suit le glisser n'ouvre pas la fenêtre
+    setPosition((p) => {
+      try {
+        localStorage.setItem(CLE_POSITION, JSON.stringify(p));
+      } catch {
+        /* stockage indisponible : la place tient jusqu'au rechargement */
+      }
+      return p;
+    });
+  }, []);
+
+  const remettreEnPlace = useCallback(() => {
+    const t = tailleEcran();
+    setPosition(bornerPosition(POSITION_DEFAUT, t.largeur, t.hauteur));
+    try {
+      localStorage.removeItem(CLE_POSITION);
+    } catch {
+      /* rien à effacer */
+    }
+  }, []);
+
   useEffect(() => ecrire(messages), [messages]);
   useEffect(() => {
     const el = fil.current;
@@ -125,7 +248,8 @@ export default function BulleAssistantEquipe() {
         <div
           role="dialog"
           aria-label="Assistant équipe"
-          className="fixed bottom-24 right-4 z-40 flex h-[min(640px,calc(100dvh-8rem))] w-[min(420px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl sm:right-6"
+          style={placerFenetre(position, ecran.largeur, ecran.hauteur)}
+          className="fixed z-40 flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
         >
           <div className="flex items-center gap-3 border-b border-border px-4 py-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-full gradient-primary text-primary-foreground">
@@ -224,13 +348,28 @@ export default function BulleAssistantEquipe() {
 
       {/* Le placement fixe est sur l'enveloppe : la classe gradient-primary impose
           position: relative (index.css) et collait le bouton en haut de l'écran. */}
-      <div className="fixed bottom-6 right-4 z-40 sm:right-6" data-testid="bulle-assistant">
+      <div
+        className="fixed z-40"
+        style={{ right: position.droite, bottom: position.bas }}
+        data-testid="bulle-assistant"
+      >
         <button
           type="button"
-          onClick={() => setOuvert((v) => !v)}
+          onPointerDown={debutGlisser}
+          onPointerMove={pendantGlisser}
+          onPointerUp={finGlisser}
+          onPointerCancel={finGlisser}
+          onClick={() => {
+            if (vientDeGlisser.current) {
+              vientDeGlisser.current = false;
+              return;
+            }
+            setOuvert((v) => !v);
+          }}
+          onDoubleClick={remettreEnPlace}
           aria-label={ouvert ? "Fermer l'assistant équipe" : "Ouvrir l'assistant équipe"}
-          title="Assistant équipe"
-          className="flex h-14 w-14 items-center justify-center rounded-full gradient-primary text-primary-foreground shadow-xl transition-transform hover:scale-105"
+          title="Assistant équipe — fais-moi glisser pour me déplacer (double-clic : retour en bas à droite)"
+          className="flex h-14 w-14 cursor-grab touch-none select-none items-center justify-center rounded-full gradient-primary text-primary-foreground shadow-xl transition-transform hover:scale-105 active:cursor-grabbing"
         >
           {ouvert ? <X className="h-6 w-6" /> : <BarChart3 className="h-6 w-6" />}
         </button>
