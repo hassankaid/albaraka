@@ -5,7 +5,7 @@
 export type OrigineFollowUp = "lead" | "call" | "suivi" | "postconf";
 export type IssueFollowUp =
   | "close" | "non_close" | "pas_interesse" | "pas_de_reponse" | "nouveau_follow_up"
-  | "rdv_pris" | "inscrit_conference" | "remplace" | "autre";
+  | "rdv_pris" | "inscrit_conference" | "injoignable" | "remplace" | "autre";
 
 export interface FollowUp {
   id: string;
@@ -47,6 +47,7 @@ export const ISSUE_LIBELLES: Record<IssueFollowUp, string> = {
   nouveau_follow_up: "Nouveau follow-up",
   rdv_pris: "RDV pris",
   inscrit_conference: "Inscrit à la conférence",
+  injoignable: "Injoignable",
   remplace: "Remplacé",
   autre: "Autre",
 };
@@ -55,10 +56,11 @@ export const ISSUE_AIDE: Partial<Record<IssueFollowUp, string>> = {
   close: "Il a signé.",
   non_close: "Il a eu sa réponse et ne prend pas.",
   pas_interesse: "Il n'est plus intéressé.",
-  pas_de_reponse: "Injoignable : on réessaie à une autre date.",
+  pas_de_reponse: "Pas décroché : on réessaie à une autre date.",
   nouveau_follow_up: "On a parlé, il faut le rappeler plus tard.",
   rdv_pris: "Il a réservé un RDV avec un closer.",
   inscrit_conference: "Il s'est inscrit à la conférence.",
+  injoignable: "Plus aucune réponse : on arrête le suivi.",
 };
 
 export const ORIGINE_LIBELLES: Record<OrigineFollowUp, string> = {
@@ -70,9 +72,10 @@ export const ORIGINE_LIBELLES: Record<OrigineFollowUp, string> = {
 
 /** Issues proposées au compte rendu, selon d'où vient le follow-up (même règle que la base). */
 export function issuesPossibles(origine: OrigineFollowUp): IssueFollowUp[] {
-  if (origine === "call") return ["close", "non_close", "pas_interesse", "pas_de_reponse", "nouveau_follow_up"];
-  if (origine === "lead") return ["rdv_pris", "inscrit_conference", "pas_interesse", "pas_de_reponse", "nouveau_follow_up"];
-  return ["close", "non_close", "pas_interesse", "rdv_pris", "pas_de_reponse", "nouveau_follow_up"];
+  // « Injoignable » (16/12/2026) : ferme le suivi sans nouvelle date, partout.
+  if (origine === "call") return ["close", "non_close", "pas_interesse", "pas_de_reponse", "nouveau_follow_up", "injoignable"];
+  if (origine === "lead") return ["rdv_pris", "inscrit_conference", "pas_interesse", "pas_de_reponse", "nouveau_follow_up", "injoignable"];
+  return ["close", "non_close", "pas_interesse", "rdv_pris", "pas_de_reponse", "nouveau_follow_up", "injoignable"];
 }
 
 /** Issues qui demandent la date et l'heure du follow-up suivant. */

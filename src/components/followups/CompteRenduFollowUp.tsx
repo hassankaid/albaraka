@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- table follow_ups du 08/12/2026, absente des types générés */
 // Compte rendu d'un follow-up (refonte du 08/12/2026) : issue obligatoire ; « Pas de
-// réponse » et « Nouveau follow-up » demandent la date et l'heure du suivant.
+// réponse » et « Nouveau follow-up » demandent la date et l'heure du suivant ;
+// « Injoignable » (16/12/2026) arrête le suivi sans nouvelle date.
 import { useEffect, useState } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -26,6 +27,7 @@ const COULEUR_ISSUE: Partial<Record<IssueFollowUp, string>> = {
   nouveau_follow_up: "data-[actif=true]:border-pink-500 data-[actif=true]:bg-pink-500/15",
   rdv_pris: "data-[actif=true]:border-blue-500 data-[actif=true]:bg-blue-500/15",
   inscrit_conference: "data-[actif=true]:border-amber-400 data-[actif=true]:bg-amber-400/15",
+  injoignable: "data-[actif=true]:border-zinc-500 data-[actif=true]:bg-zinc-500/20",
 };
 
 export default function CompteRenduFollowUp({
@@ -61,7 +63,6 @@ export default function CompteRenduFollowUp({
   if (!fu) return null;
   const base = heureDeBase(fu.prevu_le, fu.heure_precisee);
   const suite = avecSuite(issue);
-  const issueSortie = fu.origine === "lead" ? "pas_interesse" : "non_close";
 
   const valider = async () => {
     if (!issue) return;
@@ -104,8 +105,8 @@ export default function CompteRenduFollowUp({
           <div className="flex gap-2 rounded-md border border-amber-400/40 bg-amber-400/10 p-2 text-xs text-amber-200" data-testid="alerte-sans-reponse">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>
-              Déjà {daffilee} « Pas de réponse » d'affilée. S'il ne répond toujours pas, pense à le passer en
-              « {ISSUE_LIBELLES[issueSortie]} » plutôt que de le relancer encore{daffilee === 2 ? " ; au 3ᵉ, le CEO est prévenu" : ""}.
+              Déjà {daffilee} « Pas de réponse » d'affilée. S'il ne répond toujours pas, choisis
+              « {ISSUE_LIBELLES.injoignable} » pour arrêter le suivi plutôt que de le relancer encore{daffilee === 2 ? " ; au 3ᵉ, le CEO est prévenu" : ""}.
             </span>
           </div>
         )}

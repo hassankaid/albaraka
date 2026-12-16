@@ -15,6 +15,8 @@ export interface LigneStatsFollowUp {
   closes: number;
   decides: number;
   sansReponse: number;
+  /** Suivis arrêtés faute de réponse (issue « Injoignable », 16/12/2026). */
+  injoignables: number;
   ouverts: number;
   enRetard: number;
 }
@@ -34,7 +36,7 @@ export function calculerStatsFollowUps(
 ): { total: LigneStatsFollowUp; lignes: LigneStatsFollowUp[] } {
   const parResp = new Map<string, LigneStatsFollowUp>();
   const ligne = (id: string) => {
-    if (!parResp.has(id)) parResp.set(id, { nom: noms.get(id) ?? "?", faits: 0, closes: 0, decides: 0, sansReponse: 0, ouverts: 0, enRetard: 0 });
+    if (!parResp.has(id)) parResp.set(id, { nom: noms.get(id) ?? "?", faits: 0, closes: 0, decides: 0, sansReponse: 0, injoignables: 0, ouverts: 0, enRetard: 0 });
     return parResp.get(id)!;
   };
   for (const f of faits) {
@@ -44,6 +46,7 @@ export function calculerStatsFollowUps(
     if (f.issue === "close") l.closes++;
     if (DECIDEES.includes(f.issue)) l.decides++;
     if (f.issue === "pas_de_reponse") l.sansReponse++;
+    if (f.issue === "injoignable") l.injoignables++;
   }
   for (const o of ouverts) {
     const l = ligne(o.responsable_id);
@@ -53,8 +56,8 @@ export function calculerStatsFollowUps(
   const lignes = [...parResp.values()].sort((a, b) => b.faits - a.faits || b.ouverts - a.ouverts);
   const total = lignes.reduce<LigneStatsFollowUp>((t, l) => ({
     nom: "Total", faits: t.faits + l.faits, closes: t.closes + l.closes, decides: t.decides + l.decides,
-    sansReponse: t.sansReponse + l.sansReponse, ouverts: t.ouverts + l.ouverts, enRetard: t.enRetard + l.enRetard,
-  }), { nom: "Total", faits: 0, closes: 0, decides: 0, sansReponse: 0, ouverts: 0, enRetard: 0 });
+    sansReponse: t.sansReponse + l.sansReponse, injoignables: t.injoignables + l.injoignables, ouverts: t.ouverts + l.ouverts, enRetard: t.enRetard + l.enRetard,
+  }), { nom: "Total", faits: 0, closes: 0, decides: 0, sansReponse: 0, injoignables: 0, ouverts: 0, enRetard: 0 });
   return { total, lignes };
 }
 
@@ -108,6 +111,7 @@ export default function StatsFollowUps({ filtre }: { filtre: ConferenceFilter | 
                   <TableHead className="text-right">Closés</TableHead>
                   <TableHead className="text-right">Taux</TableHead>
                   <TableHead className="text-right">Sans réponse</TableHead>
+                  <TableHead className="text-right">Injoignables</TableHead>
                   <TableHead className="text-right">En cours</TableHead>
                   <TableHead className="text-right">En retard</TableHead>
                 </TableRow>
@@ -122,6 +126,7 @@ export default function StatsFollowUps({ filtre }: { filtre: ConferenceFilter | 
                       <TableCell className="text-right">{l.closes}</TableCell>
                       <TableCell className="text-right">{t === null ? "—" : `${t} %`}</TableCell>
                       <TableCell className="text-right">{l.sansReponse}</TableCell>
+                      <TableCell className="text-right">{l.injoignables}</TableCell>
                       <TableCell className="text-right">{l.ouverts}</TableCell>
                       <TableCell className={l.enRetard ? "text-right text-red-300" : "text-right"}>{l.enRetard}</TableCell>
                     </TableRow>
@@ -133,7 +138,7 @@ export default function StatsFollowUps({ filtre }: { filtre: ConferenceFilter | 
         )}
         <p className="text-xs text-muted-foreground">
           Comptes rendus faits pendant la période (depuis le 08/12/2026, date de la nouvelle façon de faire). Le taux de
-          closing en follow-up se lit à part de celui des calls : closés ÷ (closés + pas closés + pas intéressés). « En
+          closing en follow-up se lit à part de celui des calls : closés ÷ (closés + pas closés + pas intéressés) ; les injoignables n'y entrent pas. « En
           cours » et « En retard » sont ceux d'aujourd'hui.
         </p>
       </CardContent>

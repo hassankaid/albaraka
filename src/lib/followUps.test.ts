@@ -92,3 +92,19 @@ describe("stats follow-up (08/12/2026)", () => {
     expect(tauxClosingFollowUp(0, 0)).toBeNull();
   });
 });
+
+
+describe("issue « Injoignable » (16/12/2026)", () => {
+  it("proposée sur tous les follow-up, sans date suivante", () => {
+    for (const o of ["call", "lead", "suivi", "postconf"] as const) expect(issuesPossibles(o)).toContain("injoignable");
+    expect(avecSuite("injoignable")).toBe(false);
+  });
+  it("comptée à part, hors du taux de closing", () => {
+    const { total } = calculerStatsFollowUps(
+      [{ responsable_id: "h", issue: "close" }, { responsable_id: "h", issue: "injoignable" }, { responsable_id: "h", issue: "injoignable" }],
+      [], new Map([["h", "Closer B"]]), MAINTENANT,
+    );
+    expect(total).toMatchObject({ faits: 3, closes: 1, decides: 1, injoignables: 2 });
+    expect(tauxClosingFollowUp(total.closes, total.decides)).toBe(100);
+  });
+});
