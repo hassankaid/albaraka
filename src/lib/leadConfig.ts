@@ -197,12 +197,16 @@ export function estStatutDm(status: string | null | undefined): boolean {
   return !!status && (STATUTS_DM as readonly string[]).includes(status);
 }
 
-/** Statuts proposés au Setter DM sur un lead DM (Sidali, 12 et 16/11/2026). */
+/** Statuts proposés au Setter DM sur un lead DM (Sidali, 12 et 16/11/2026) ; suivi
+ *  après la conférence ajouté le 16/12/2026 (fiche procédure Setting DM). */
 export const DM_EDITABLE_STATUSES = [
   "contact_dm1",
   "relance_dm1",
   "relance_dm2",
   "inscrit_conference",
+  "envoi_rediffusion",
+  "pas_de_reponse_post_conference",
+  "renvoi_pole_vente",
   "pas_qualifie",
   "faux_numero",
   "perdu_definitif",

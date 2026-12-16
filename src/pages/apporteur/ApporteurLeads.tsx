@@ -971,7 +971,7 @@ export default function ApporteurLeads() {
                 />
               </div>
 
-              {canEditStatus && RECYCLE_TRIGGER_STATUSES.has(editStatus) && (
+              {canEditStatus && RECYCLE_TRIGGER_STATUSES.has(editStatus) && !(estSetterDm && editLead?.dm_depuis) && (
                 <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-300 leading-relaxed">
                   ⚠️ Ce statut déclenche un <strong>recyclage automatique</strong> du lead :
                   le commercial actuellement assigné sera retiré et le lead retournera dans

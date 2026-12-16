@@ -220,6 +220,14 @@ describe("statuts selon le niveau (Setter DM, 16/11/2026)", () => {
     expect(estStatutDm("inscrit_conference")).toBe(false);
   });
 
+  it("le Setter DM suit son prospect après la conférence (16/12/2026)", () => {
+    for (const st of ["envoi_rediffusion", "pas_de_reponse_post_conference", "renvoi_pole_vente"]) {
+      expect(DM_EDITABLE_STATUSES).toContain(st as never);
+      expect(LEAD_STATUS_LABELS[st]).toBeTruthy();
+    }
+    expect(DM_EDITABLE_STATUSES).not.toContain("a_relancer" as never);
+  });
+
   it("chaque statut DM a un libellé", () => {
     for (const s of STATUTS_DM) expect(LEAD_STATUS_LABELS[s]).toBeTruthy();
   });
