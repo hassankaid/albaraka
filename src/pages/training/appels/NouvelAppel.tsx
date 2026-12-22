@@ -43,6 +43,7 @@ import { prenom } from "@/lib/appels/retour";
 import { nomType } from "@/lib/appels/retour";
 import {
   envoisRestants,
+  jourRemiseAZero,
   FORMATS_ACCEPTES,
   modeEssai,
   NATURES,
@@ -301,7 +302,7 @@ export default function NouvelAppel() {
 
       {quotaAtteint && (
         <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm" data-testid="quota-atteint">
-          Tu as déjà envoyé tes {mes?.reglages.quota_semaine} appels des 7 derniers jours. Tu pourras en envoyer un nouveau dans quelques jours.
+          Tu as déjà envoyé tes {mes?.reglages.quota_semaine} appels de la semaine. Tu pourras en envoyer un nouveau à partir de {jourRemiseAZero(mes?.remise_a_zero)}.
         </p>
       )}
 

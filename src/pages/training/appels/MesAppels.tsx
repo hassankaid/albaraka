@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
 import { supprimerMonAppel, useMesAppels } from "@/hooks/useMesAppels";
 import { duree, nomType } from "@/lib/appels/retour";
-import { compteurRoleplays, envoisRestants, LIBELLE_ETAT, modeEssai, nomNature, reglerModeEssai, type AppelEleve } from "@/lib/appels/eleve";
+import { compteurRoleplays, envoisRestants, jourRemiseAZero, LIBELLE_ETAT, modeEssai, nomNature, reglerModeEssai, type AppelEleve } from "@/lib/appels/eleve";
 
 const jour = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
 
@@ -95,7 +95,7 @@ export default function MesAppels() {
           {restants != null && (
             <p className="mt-1.5 text-xs text-muted-foreground" data-testid="quota">
               {plein
-                ? `Tu as envoyé tes ${reglages.quota_semaine} appels des 7 derniers jours.`
+                ? `Tu as envoyé tes ${reglages.quota_semaine} appels de la semaine. Prochain envoi possible : ${jourRemiseAZero(data.remise_a_zero)}.`
                 : `Encore ${restants} appel${restants > 1 ? "s" : ""} cette semaine (${reglages.quota_semaine} par semaine).`}
             </p>
           )}

@@ -5,6 +5,7 @@ import {
   dureeHumaine,
   echeance,
   envoisRestants,
+  jourRemiseAZero,
   erreurGrille,
   estAdresseDEssai,
   modeEssai,
@@ -121,6 +122,13 @@ describe("côté élève", () => {
     expect(envoisRestants({ envois_semaine: 1, reglages: REGLAGES_PAR_DEFAUT })).toBe(1);
     expect(envoisRestants({ envois_semaine: 5, reglages: REGLAGES_PAR_DEFAUT })).toBe(0);
     expect(envoisRestants({ envois_semaine: 5, reglages: { ...REGLAGES_PAR_DEFAUT, quota_semaine: null } })).toBeNull();
+  });
+
+  it("annonce le jour où la limite repart de zéro, à l'heure de Paris", () => {
+    // lundi 28/12/2026 0 h à Paris = dimanche 23 h en temps universel
+    expect(jourRemiseAZero("2026-12-27T23:00:00+00:00")).toBe("lundi 28 décembre");
+    expect(jourRemiseAZero("2027-07-04T22:00:00+00:00")).toBe("lundi 5 juillet");
+    expect(jourRemiseAZero(null)).toBe("lundi prochain");
   });
 
   it("compte les roleplays assez longs et les vrais appels envoyés", () => {

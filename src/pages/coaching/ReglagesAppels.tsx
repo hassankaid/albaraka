@@ -339,9 +339,9 @@ export default function ReglagesAppels() {
             nom="Appels par élève et par semaine"
             valeur={r.quota_semaine}
             onChange={(v) => setR({ ...r, quota_semaine: v || null })}
-            suffixe="appels sur 7 jours"
+            suffixe="appels par semaine"
             vide="illimité"
-            aide="Laisse vide pour ne pas limiter. Un appel renvoyé à l'élève ne compte pas."
+            aide="Du lundi au dimanche. Laisse vide pour ne pas limiter. Un appel renvoyé à l'élève ne compte pas."
           />
           <Nombre nom="Roleplays à effectuer" valeur={r.objectif_roleplays} onChange={(v) => setR({ ...r, objectif_roleplays: v || 1 })} suffixe="roleplays" aide="Le compteur affiché à l'élève." />
           <Nombre

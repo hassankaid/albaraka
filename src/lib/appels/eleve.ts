@@ -86,7 +86,10 @@ export interface AppelEleveDetail extends AppelEleve {
 
 export interface MesAppels {
   acces: boolean;
+  /** appels envoyés depuis lundi 0 h, heure de Paris (les refusés ne comptent pas) */
   envois_semaine: number;
+  /** lundi prochain, 0 h : la limite repart de zéro */
+  remise_a_zero?: string | null;
   reglages: ReglagesAppels;
   appels: AppelEleve[];
 }
@@ -219,6 +222,12 @@ export function trierFile<T extends LigneFile>(appels: T[]): T[] {
 export function envoisRestants(m: Pick<MesAppels, "envois_semaine" | "reglages">): number | null {
   const q = m.reglages.quota_semaine;
   return q == null ? null : Math.max(0, q - m.envois_semaine);
+}
+
+/** « lundi 28 décembre » : le jour où l'élève pourra de nouveau envoyer un appel (heure de Paris). */
+export function jourRemiseAZero(iso: string | null | undefined): string {
+  if (!iso) return "lundi prochain";
+  return new Date(iso).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Paris" });
 }
 
 /** Le compteur de roleplays de l'élève (ceux qui atteignent la durée minimum). */
