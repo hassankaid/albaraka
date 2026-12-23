@@ -516,7 +516,7 @@ CONSIGNE_COACH = """# Ce que tu rends
 - « etapes » : une note sur 10 et une justification courte par étape. Elles sont pour le coach seulement, l'élève ne voit pas de note.
 - « non_jouee » : true UNIQUEMENT si l'étape n'a pas eu lieu du tout parce que l'appel s'arrête avant (roleplay partiel) ; elle ne compte alors pas dans la note. Une étape que l'élève aurait dû faire et qu'il a sautée n'est PAS « non jouée » : elle vaut 0.
 - « prospect_absent » : true si le prospect a dit qu'il ne pourra pas être présent à la conférence.
-- « clos_sans_budget » : true si le setter a clos l'appel parce que le prospect n'a pas de budget (un appel court pour cette raison est un BON appel).
+- « clos_sans_budget » : true si le setter a clos l'appel parce que le prospect n'a pas de budget, sans l'inviter à la conférence.
 - « retour » : le retour que l'élève lira, EXACTEMENT au format des retours de la coach (section « Format du retour » du référentiel et ses modèles) :
   - « verdict » : une phrase d'ouverture, comme le fait la coach ;
   - « point_principal » : null, sauf s'il y a UN problème qui domine tout l'appel (alors {"titre": "", "texte": ""}) ;
@@ -732,6 +732,7 @@ Dans « suivi_axes », pour CHACUNE de ces priorités, dans le même ordre et av
 - « constat » : une phrase pour le coach, qui dit ce qu'on observe dans cet appel ;
 - « tour » et « citation » : le passage qui le montre (laisse vide si non observable).
 Ce suivi est lu par le coach, pas par l'élève. Un défaut qui revient a aussi sa place dans « points » du retour.
+Si une priorité (ou une partie) suit une ancienne règle que le référentiel ne demande plus (l'ordre des questions, clôturer faute de budget), ne la reproche pas : juge seulement ce qui reste valable. S'il ne reste rien, mets "non_observable" avec le constat « Règle changée depuis ce retour. », et n'en fais ni un point ni une priorité.
 
 """, FORME_SUIVI
 
@@ -885,10 +886,10 @@ def verifier(analyse, tours, ctx, mesures):
     penalite = 0 if informe else float(ref.get("penalite_enregistrement") or 0)
     duree = mesures["duree_s"]
     alerte = None
-    # pas de budget = on clôt l'appel : un appel court pour cette raison est un bon appel (Sabrina)
-    clos_sans_budget = bool(analyse.get("clos_sans_budget"))
-    analyse["clos_sans_budget"] = clos_sans_budget
-    if ref.get("duree_min_s") and duree < ref["duree_min_s"] and not clos_sans_budget:
+    # depuis le 23/12/2026, un prospect sans budget est quand même invité : clore pour cette raison
+    # n'excuse plus un appel trop court (Sabrina, validé par Sidali)
+    analyse["clos_sans_budget"] = bool(analyse.get("clos_sans_budget"))
+    if ref.get("duree_min_s") and duree < ref["duree_min_s"]:
         alerte = f"Appel de {mmss(duree).replace(':', ' min ')} : trop court (norme {ref['duree_min_s'] // 60} à {ref['duree_max_s'] // 60} min)"
     elif ref.get("duree_max_s") and duree > ref["duree_max_s"]:
         alerte = f"Appel de {int(duree // 60)} min : trop long (norme {ref['duree_min_s'] // 60} à {ref['duree_max_s'] // 60} min)"
