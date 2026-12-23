@@ -16,6 +16,8 @@ export interface QuotaStudio {
   formule?: "gratuit" | "complet";
   /** Durée maximale en version gratuite (secondes) ; null = durées habituelles (vide depuis le 29/10 au soir). */
   duree_max_s?: number | null;
+  /** Dernier prélèvement refusé : l'abonnement attend d'être réglé (23/12/2026). */
+  a_regler?: boolean;
 }
 
 export interface EtatAbonnement {
@@ -53,10 +55,16 @@ async function appeler(action: string, extra: Record<string, unknown> = {}): Pro
 /** État de l'abonnement relu chez Stripe (et quota du jour à jour). */
 export function useAbonnementStudio() {
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ["studio", "abonnement", user?.id],
     enabled: !!user,
-    queryFn: (): Promise<EtatAbonnement> => appeler("etat"),
+    queryFn: async (): Promise<EtatAbonnement> => {
+      const etat: EtatAbonnement = await appeler("etat");
+      // le reste du Studio suit aussitôt, sans attendre la minute de cache
+      queryClient.setQueryData(["studio", "acces", user?.id], etat.quota);
+      return etat;
+    },
   });
 }
 
@@ -67,6 +75,13 @@ export function useActionsAbonnementStudio() {
     souscrire: useMutation({
       mutationFn: async () => {
         const { url } = await appeler("souscrire");
+        window.location.assign(url);
+      },
+    }),
+    /** Paiement refusé : page Stripe de la facture de l'abonnement existant. */
+    regler: useMutation({
+      mutationFn: async () => {
+        const { url } = await appeler("regler");
         window.location.assign(url);
       },
     }),

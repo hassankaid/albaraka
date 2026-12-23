@@ -8,6 +8,7 @@ import {
   VERSION_CONTRAT_V3,
   type OffreV3,
 } from "../_shared/contrat_v3.ts";
+import { ligneAbonnement, peutEcrire } from "../_shared/abonnement_studio.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -2136,6 +2137,47 @@ async function handlePaymentIntentSucceeded(
 }
 
 /**
+ * STUDIO — accès payant : à chaque paiement passé ou refusé, l'abonnement est relu chez
+ * Stripe et recopié en base (23/12/2026). Avant, il n'était relu que sur la page
+ * « Abonnement Studio » : un élève qui avait payé perdait l'accès au renouvellement
+ * tant qu'il ne l'ouvrait pas. Live uniquement. N'empêche jamais la suite du traitement.
+ */
+async function synchroniserAbonnementStudio(
+  supabase: SupabaseClient,
+  invoice: Record<string, unknown>,
+  livemode: boolean,
+): Promise<void> {
+  try {
+    const parent = (invoice.parent as Record<string, any>) || {};
+    const details = (invoice.subscription_details as Record<string, any>) || parent.subscription_details || {};
+    if (!livemode || details.metadata?.usage !== "studio" || !details.metadata?.user_id) return;
+    const subscriptionId = extractId(invoice.subscription) || extractId(parent.subscription_details?.subscription);
+    if (!subscriptionId) return;
+    const r = await fetch(`https://api.stripe.com/v1/subscriptions/${subscriptionId}`, {
+      headers: { Authorization: `Bearer ${STRIPE_SECRET_KEY_LIVE}` },
+    });
+    const sub = await r.json();
+    if (!r.ok) throw new Error(sub?.error?.message ?? `Stripe ${r.status}`);
+    const ligne = ligneAbonnement(sub, details.metadata.user_id, "live");
+    const { data: actuelle, error: lecture } = await supabase
+      .from("studio_abonnements")
+      .select("stripe_subscription_id, statut, mode")
+      .eq("user_id", ligne.user_id)
+      .maybeSingle();
+    if (lecture) throw lecture;
+    if (!peutEcrire(actuelle, ligne)) {
+      console.log(`[studio] ${subscriptionId} (${ligne.statut}) ignoré : un autre abonnement est en place`);
+      return;
+    }
+    const { error } = await supabase.from("studio_abonnements").upsert(ligne);
+    if (error) throw error;
+    console.log(`[studio] accès mis à jour : ${subscriptionId} ${ligne.statut} jusqu'au ${ligne.fin_periode}`);
+  } catch (e) {
+    console.error("[studio] accès non mis à jour :", e);
+  }
+}
+
+/**
  * STUDIO — chaque facture Stripe encaissée d'un abonnement Studio
  * (subscription metadata usage=studio) devient une échéance payée d'une vente
  * « ABONNEMENT STUDIO », puis une facture client FAC-… (demande de Sidali,
@@ -2619,6 +2661,7 @@ Deno.serve(async (req) => {
 
         case "invoice.paid":
         case "invoice.payment_succeeded": {
+          await synchroniserAbonnementStudio(supabase, event.data.object, event.livemode === true);
           await handleInvoicePaid(supabase, event.data.object, event.livemode === true);
           // Sprint O (17/05/2026) : si on vient de payer l'avant-derniere
           // invoice d'une sub avec metadata Sprint O, ajoute un invoice_item
@@ -2638,6 +2681,7 @@ Deno.serve(async (req) => {
 
         case "invoice.payment_failed":
         case "charge.failed":
+          await synchroniserAbonnementStudio(supabase, event.data.object, event.livemode === true);
           await handleInvoiceFailed(supabase, event.data.object);
           break;
 

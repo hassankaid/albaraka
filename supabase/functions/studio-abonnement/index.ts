@@ -5,15 +5,18 @@
 //   etat                 relit l'abonnement chez Stripe et renvoie le quota du jour
 //   souscrire            crée une page de paiement Stripe Checkout (abonnement mensuel)
 //   confirmer {session}  au retour de Stripe : enregistre l'abonnement
+//   regler               paiement refusé : renvoie la page Stripe de la facture à régler
 //   resilier / reprendre résiliation en fin de période, ou annulation de la résiliation
 //
-// Pas de webhook : l'état est relu chez Stripe à chaque « etat » (ouverture du Studio).
+// L'état est relu chez Stripe à chaque « etat » (page « Abonnement Studio ») ; entre-temps,
+// stripe-webhook le met à jour à chaque paiement passé ou refusé (23/12/2026).
 // Mode test ou live selon studio_config.stripe_mode : clé STRIPE_TEST_SECRET_KEY ou
 // STRIPE_SECRET_KEY, prix studio_config.prix_test ou prix_live. Un abonnement n'est
 // valable que dans le mode courant (studio_est_abonne).
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { aRegler, estActif, ligneAbonnement } from "../_shared/abonnement_studio.ts";
 
 const ORIGINES = [
   "https://plateforme.albarakaecosysteme.com",
@@ -83,18 +86,9 @@ serve(async (req) => {
       };
     };
 
-    const enregistrer = async (sub: Record<string, any>, client: string) => {
-      const fin = sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end;
-      await admin.from("studio_abonnements").upsert({
-        user_id: user.id,
-        mode,
-        stripe_customer_id: client,
-        stripe_subscription_id: sub.id,
-        statut: sub.status,
-        fin_periode: fin ? new Date(fin * 1000).toISOString() : null,
-        resiliation_prevue: !!sub.cancel_at_period_end,
-        updated_at: new Date().toISOString(),
-      });
+    const enregistrer = async (sub: Record<string, any>) => {
+      const { error } = await admin.from("studio_abonnements").upsert(ligneAbonnement(sub, user.id, mode));
+      if (error) throw new Error(error.message);
     };
 
     const { data: abo } = await admin.from("studio_abonnements").select("*").eq("user_id", user.id).maybeSingle();
@@ -104,8 +98,7 @@ serve(async (req) => {
 
     if (action === "etat") {
       if (actuel?.stripe_subscription_id) {
-        const sub = await stripe(`subscriptions/${actuel.stripe_subscription_id}`);
-        await enregistrer(sub, sub.customer);
+        await enregistrer(await stripe(`subscriptions/${actuel.stripe_subscription_id}`));
       }
       return json(await quota());
     }
@@ -115,8 +108,14 @@ serve(async (req) => {
     if (!ouvert) return json({ error: "Le Studio n'est pas ouvert pour ton compte." }, 403);
 
     if (action === "souscrire") {
-      if (actuel && ["active", "trialing"].includes(actuel.statut ?? "")) {
-        return json({ error: "Tu es déjà abonné au Studio." }, 409);
+      // Statut relu chez Stripe : jamais un deuxième abonnement tant que le premier vit.
+      if (actuel?.stripe_subscription_id) {
+        const sub = await stripe(`subscriptions/${actuel.stripe_subscription_id}`);
+        await enregistrer(sub);
+        if (estActif(sub.status)) return json({ error: "Tu es déjà abonné au Studio." }, 409);
+        if (aRegler(sub.status)) {
+          return json({ error: "Ton abonnement existe toujours : règle le paiement refusé pour le réactiver." }, 409);
+        }
       }
       const base = origine && ORIGINES.includes(origine) ? origine : ORIGINES[0];
       const params: Record<string, string> = {
@@ -147,8 +146,21 @@ serve(async (req) => {
       const session = await stripe(`checkout/sessions/${id}?expand[]=subscription`);
       if (session.client_reference_id !== user.id) return json({ error: "Ce paiement ne correspond pas à ton compte." }, 403);
       if (session.status !== "complete" || !session.subscription) return json({ error: "Le paiement n'est pas terminé." }, 409);
-      await enregistrer(session.subscription, session.customer);
+      await enregistrer(session.subscription);
       return json(await quota());
+    }
+
+    if (action === "regler") {
+      if (!actuel?.stripe_subscription_id) return json({ error: "Aucun abonnement Studio." }, 404);
+      const sub = await stripe(`subscriptions/${actuel.stripe_subscription_id}`);
+      await enregistrer(sub);
+      if (!aRegler(sub.status)) return json({ error: "Aucun paiement en attente : recharge la page." }, 409);
+      const { data: factures } = await stripe(`invoices?subscription=${sub.id}&status=open&limit=10`);
+      const facture = factures.find((f: { id: string }) => f.id === sub.latest_invoice) ?? factures[0];
+      if (!facture?.hosted_invoice_url) return json({ error: "Aucune facture à régler : contacte l'équipe." }, 409);
+      // La carte utilisée pour régler devient celle des prochains mois.
+      await stripe(`subscriptions/${sub.id}`, { "payment_settings[save_default_payment_method]": "on_subscription" });
+      return json({ url: facture.hosted_invoice_url });
     }
 
     if (action === "resilier" || action === "reprendre") {
@@ -156,7 +168,7 @@ serve(async (req) => {
       const sub = await stripe(`subscriptions/${actuel.stripe_subscription_id}`, {
         cancel_at_period_end: action === "resilier" ? "true" : "false",
       });
-      await enregistrer(sub, sub.customer);
+      await enregistrer(sub);
       return json(await quota());
     }
 

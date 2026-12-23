@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { ArrowLeft, Check, Crown, Loader2 } from "lucide-react";
+import { ArrowLeft, Check, CreditCard, Crown, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -26,7 +26,7 @@ export default function StudioAbonnement() {
   const { toast } = useToast();
   const [params, setParams] = useSearchParams();
   const { data, isLoading, refetch } = useAbonnementStudio();
-  const { souscrire, confirmer, resilier, reprendre } = useActionsAbonnementStudio();
+  const { souscrire, regler, confirmer, resilier, reprendre } = useActionsAbonnementStudio();
   const sessionTraitee = useRef(false);
 
   // Retour de la page de paiement Stripe.
@@ -56,6 +56,7 @@ export default function StudioAbonnement() {
 
   const abo = data?.abonnement;
   const actif = !!data?.quota.abonne;
+  const aRegler = !actif && !!abo && ["past_due", "unpaid"].includes(abo.statut ?? "");
   const fin = abo?.fin_periode ? format(new Date(abo.fin_periode), "d MMMM yyyy", { locale: fr }) : null;
 
   return (
@@ -110,6 +111,16 @@ export default function StudioAbonnement() {
                     {resilier.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Résilier
                   </Button>
                 )}
+              </div>
+            ) : aRegler ? (
+              <div className="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm" data-testid="paiement-a-regler">
+                <p>
+                  <b>Ton dernier paiement a été refusé.</b> En attendant, tu es en version gratuite. Règle-le, avec la même carte ou une autre, et tu retrouves tes 5 vidéos par jour.
+                </p>
+                <Button size="lg" className="w-full gap-2" onClick={() => agir(regler)} disabled={regler.isPending} data-testid="bouton-regler">
+                  {regler.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
+                  Régler mon paiement
+                </Button>
               </div>
             ) : (
               <Button size="lg" className="w-full gap-2" onClick={() => agir(souscrire)} disabled={souscrire.isPending} data-testid="bouton-souscrire">

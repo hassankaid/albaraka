@@ -32,7 +32,7 @@ export function BandeauQuota() {
       {!q.abonne ? (
         <Button asChild size="sm" variant="outline" className="gap-2">
           <Link to="/studio/abonnement">
-            <Crown className="h-4 w-4" /> 5 vidéos par jour et motion design complet : 10 €/mois
+            <Crown className="h-4 w-4" /> {q.a_regler ? "Paiement refusé : régler mon abonnement" : "5 vidéos par jour et motion design complet : 10 €/mois"}
           </Link>
         </Button>
       ) : (
