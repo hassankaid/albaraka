@@ -14,8 +14,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { cn } from "@/lib/utils";
 import { CitationEcoute } from "@/components/appels/PanneauEcoute";
 import {
-  compterCorrections, mmss, pointsEnMoins, recalculer, texteEleve,
-  type Analyse, type Axe, type PointFort, type PointListe, type PointRetour, type Reussite, type RetourCoach,
+  compterCorrections, frequenceErreur, mmss, PAROLE_MAX_SETTER, pointsEnMoins, recalculer, texteEleve,
+  type Analyse, type Axe, type PointFort, type PointListe, type PointRetour, type Reussite, type ErreurRecurrente, type RetourCoach,
 } from "@/lib/appels/retour";
 import { enregistrerCorrections, validerAppel } from "@/hooks/useAppels";
 
@@ -226,13 +226,18 @@ export function ValidationAppel({
                 </Pastille>
               ))
             )}
+            {a.temps_parole && (
+              <Pastille ton={a.temps_parole.setter > 75 ? "rouge" : a.temps_parole.setter > PAROLE_MAX_SETTER ? "ambre" : "vert"}>
+                Setter : {Math.round(a.temps_parole.setter)} % du temps de parole
+              </Pastille>
+            )}
             {a.penalite > 0 && <Pastille ton="neutre">−{a.penalite} enregistrement non annoncé</Pastille>}
             {a.alerte_duree && <Pastille ton="ambre">{a.alerte_duree}</Pastille>}
             {a.type_coherent === false && <Pastille ton="rouge">Type d'appel à vérifier</Pastille>}
           </div>
           {a.retour ? (
             <>
-              <p className="text-xs text-muted-foreground">Note pour toi seulement : l'élève ne la voit pas. Son retour commence par ce verdict :</p>
+              <p className="text-xs text-muted-foreground">L'élève verra cette note en tête de son retour, puis ce verdict :</p>
               <TexteModifiable
                 valeur={a.retour.verdict}
                 onChange={(v) => majRetour((r) => (r.verdict = v))}
@@ -273,7 +278,7 @@ export function ValidationAppel({
         </div>
       )}
 
-      <Section titre="Notes par étape" aide={a.retour ? "pour toi seulement · − / + pour corriger" : "− / + pour corriger, la note globale se recalcule"}>
+      <Section titre="Notes par étape" aide={a.retour ? "détail pour toi seulement · − / + pour corriger la note" : "− / + pour corriger, la note globale se recalcule"}>
         <div className="divide-y divide-border rounded-xl border border-border bg-card" data-testid="notes-etapes">
           {a.etapes.map((e, i) => {
             const noteIA = ia.etapes[i]?.note;
@@ -655,6 +660,28 @@ function RetourCoachEdition({
           </Button>
         </div>
       </Section>
+
+      {r.erreur_recurrente && (
+        <Section titre="🔁 L'erreur qui revient" aide={`${frequenceErreur(r.erreur_recurrente).toLowerCase().replace("ton", "son").replace("tes", "ses")} ; l'élève la voit`}>
+          <div data-testid="erreur-recurrente">
+            <ElementListe<ErreurRecurrente>
+              x={r.erreur_recurrente}
+              onEcouter={onEcouter}
+              onChanger={(c) => changer((y) => y.erreur_recurrente && Object.assign(y.erreur_recurrente, c))}
+              rendu={(x, maj) => (
+                <div className="space-y-1">
+                  <TexteModifiable valeur={x.titre} onChange={(v) => maj({ titre: v })} className="font-semibold" />
+                  <TexteModifiable valeur={x.constat ?? ""} onChange={(v) => maj({ constat: v })} className="text-foreground/85" vide="Ce qu'il a encore fait dans cet appel (facultatif)" />
+                  <div className="rounded-md bg-emerald-500/10 px-2.5 py-1.5">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">👉 La phrase à dire</p>
+                    <TexteModifiable valeur={x.formulation ?? ""} onChange={(v) => maj({ formulation: v })} vide="Aucune (facultatif)" />
+                  </div>
+                </div>
+              )}
+            />
+          </div>
+        </Section>
+      )}
 
       <Section titre="🎯 Les 3 priorités pour le prochain appel">
         <ol className="space-y-2 rounded-xl border border-border bg-card px-4 py-3 text-sm">

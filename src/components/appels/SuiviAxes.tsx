@@ -21,7 +21,7 @@ export function SuiviAxes({ axes, onEcouter, className }: { axes: SuiviAxe[] | u
         <h2 className="text-sm font-semibold">Les priorités de son dernier retour</h2>
         <p className="text-xs text-muted-foreground">
           {reviennent
-            ? `${reviennent} défaut${reviennent > 1 ? "s reviennent" : " revient"} dans cet appel. Pour toi seulement : l'élève ne voit pas ce suivi.`
+            ? `${reviennent} défaut${reviennent > 1 ? "s reviennent" : " revient"} dans cet appel. L'élève ne voit pas cette liste, seulement « L'erreur qui revient » de son retour.`
             : "Pour toi seulement : l'élève ne voit pas ce suivi."}
         </p>
       </div>

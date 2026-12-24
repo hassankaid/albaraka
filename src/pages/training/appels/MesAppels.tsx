@@ -169,6 +169,12 @@ export default function MesAppels() {
                   )}
                 </p>
               </div>
+              {a.note != null && (
+                <span className="text-sm font-bold tabular-nums" data-testid="note-appel">
+                  {a.note}
+                  <span className="text-xs font-normal text-muted-foreground"> /100</span>
+                </span>
+              )}
               <Etat a={a} />
               {a.etat === "brouillon" ? (
                 <div className="flex gap-2">

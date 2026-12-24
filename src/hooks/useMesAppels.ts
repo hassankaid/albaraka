@@ -1,6 +1,6 @@
 // Les appels que l'élève envoie lui-même à son coach (cahier de Sidali du 07/11/2026).
 // L'élève ne lit jamais la table des appels : mes_appels() et mon_appel() ne renvoient que ce
-// qui lui est destiné (jamais l'analyse de l'IA ni la note).
+// qui lui est destiné (jamais l'analyse de l'IA ; sa note vient du message envoyé par le coach).
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { BUCKET_APPELS, demarrerAppel } from "@/hooks/useAppels";

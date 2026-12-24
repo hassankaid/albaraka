@@ -6,7 +6,7 @@
 import { createElement } from "react";
 import { Document, Page, Text, View, Image, StyleSheet } from "@react-pdf/renderer";
 import logo from "@/assets/scripts-appel/logo-al-baraka-or.jpg";
-import { duree, entreGuillemets, pointsEnMoins, type Analyse, type RetourCoach } from "@/lib/appels/retour";
+import { duree, entreGuillemets, frequenceErreur, PAROLE_MAX_SETTER, pointsEnMoins, type Analyse, type RetourCoach } from "@/lib/appels/retour";
 
 const OR = "#9A740B";
 const OR_BORDURE = "#C9A84C";
@@ -35,15 +35,26 @@ const s = StyleSheet.create({
 
 const sansFleche = (t: string) => t.replace(/[−–]/g, "-").replace(/[▶→]/g, "");
 
-/** Format de la coach (référentiel v0.6) : pas de note, verdict, réussites, points, priorités.
+/** Format de la coach (référentiel v0.6) : note, temps de parole, verdict, réussites, points, priorités.
  * Times n'a pas les émojis du texte copié (✅ ⚠️ 👉 🎯) : ils sont remplacés par des titres. */
-function CorpsCoach({ r }: { r: RetourCoach }) {
+function CorpsCoach({ a, r }: { a: Analyse; r: RetourCoach }) {
+  const er = r.erreur_recurrente && !r.erreur_recurrente.retire && r.erreur_recurrente.titre?.trim() ? r.erreur_recurrente : null;
   const reussites = r.reussites.filter((x) => !x.retire && x.texte.trim());
   const points = r.points.filter((p) => !p.retire);
   const priorites = r.priorites.filter((x) => x.trim());
   const pp = r.point_principal && !r.point_principal.retire && r.point_principal.titre?.trim() ? r.point_principal : null;
   return (
     <>
+      <View style={s.note}>
+        <Text style={s.noteChiffre}>{Math.round(a.note_globale)}</Text>
+        <Text style={s.noteSur}>/100</Text>
+      </View>
+      {(a.temps_parole || a.penalite > 0) && (
+        <Text style={s.alerte}>
+          {a.temps_parole && `Ton temps de parole : ${Math.round(a.temps_parole.setter)} % (objectif : ${PAROLE_MAX_SETTER} % maximum). `}
+          {a.penalite > 0 && `Note : ${pointsEnMoins(a.penalite)} en moins car le prospect n'a pas été prévenu de l'enregistrement.`}
+        </Text>
+      )}
       {r.verdict?.trim() ? <Text style={[s.texte, s.gras]}>{sansFleche(r.verdict.trim())}</Text> : null}
       {pp && (
         <View style={[s.bloc, { marginTop: 6 }]} wrap={false}>
@@ -69,6 +80,18 @@ function CorpsCoach({ r }: { r: RetourCoach }) {
           {p.suite?.trim() ? <Text>{sansFleche(p.suite.trim())}</Text> : null}
         </View>
       ))}
+      {er && (
+        <View wrap={false}>
+          <Text style={s.h2}>L'erreur qui revient</Text>
+          <View style={s.bloc}>
+            <Text style={s.gras}>{sansFleche(er.titre.trim())}</Text>
+            <Text>
+              {frequenceErreur(er)}, et encore dans cet appel.{er.constat?.trim() ? ` ${sansFleche(er.constat.trim())}` : ""}
+            </Text>
+            {er.formulation?.trim() ? <Text style={s.ideal}>À dire : {sansFleche(entreGuillemets(er.formulation))}</Text> : null}
+          </View>
+        </View>
+      )}
       {priorites.length > 0 && <Text style={s.h2}>Pour ton prochain appel, en priorité</Text>}
       {priorites.map((x, i) => (
         <Text key={i} style={s.texte}>
@@ -91,7 +114,7 @@ function RetourAppelPdf({ a, eleve, typeAppel, dureeS, date }: { a: Analyse; ele
           {eleve} · {typeAppel} · {duree(dureeS)} · {date}
         </Text>
         {a.retour ? (
-          <CorpsCoach r={a.retour} />
+          <CorpsCoach a={a} r={a.retour} />
         ) : (
           <>
         <View style={s.note}>

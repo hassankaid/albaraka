@@ -495,7 +495,8 @@ SCHEMA = """{
 }"""
 
 # Format « coach » (référentiel v0.6, 24/11/2026) : la structure des retours de Sabrina. Les étapes
-# restent notées pour le coach (la note n'est plus montrée à l'élève, décision 1) ; les règles R1-R7,
+# restent notées pour le coach ; l'élève voit la note globale et son temps de parole depuis le 24/12/2026
+# (Sabrina), ajoutés au message par le site ; les règles R1-R7,
 # les objections et les mots de faiblesse ne sont plus demandés.
 SCHEMA_COACH = """{
  "type_coherent": true, "remarque_type": "", "prospect_informe": false,
@@ -513,7 +514,7 @@ SCHEMA_COACH = """{
 }"""
 
 CONSIGNE_COACH = """# Ce que tu rends
-- « etapes » : une note sur 10 et une justification courte par étape. Elles sont pour le coach seulement, l'élève ne voit pas de note.
+- « etapes » : une note sur 10 et une justification courte par étape. Elles sont pour le coach seulement : l'élève voit la note globale, calculée et ajoutée automatiquement.
 - « non_jouee » : true UNIQUEMENT si l'étape n'a pas eu lieu du tout parce que l'appel s'arrête avant (roleplay partiel) ; elle ne compte alors pas dans la note. Une étape que l'élève aurait dû faire et qu'il a sautée n'est PAS « non jouée » : elle vaut 0.
 - « prospect_absent » : true si le prospect a dit qu'il ne pourra pas être présent à la conférence.
 - « clos_sans_budget » : true si le setter a clos l'appel parce que le prospect n'a pas de budget, sans l'inviter à la conférence.
@@ -523,7 +524,7 @@ CONSIGNE_COACH = """# Ce que tu rends
   - « reussites » : puces courtes de 4 à 10 mots, sans explication ; liste VIDE si l'appel est faible ;
   - « points » : dans l'ORDRE de l'appel, autant que nécessaire (souvent 4 à 8), les points mineurs en dernier avec "moins_grave": true. Pour chacun : « constat » = ce que l'élève a dit ou fait (ses mots entre « ») et pourquoi ça ne va pas, en 1 à 3 phrases ; « formulation » = la phrase exacte à dire la prochaine fois, sans 👉 (ou chaîne vide) ; « suite » = une phrase après la formulation si utile (sinon chaîne vide) ; « tour » et « citation » = le passage de la transcription concerné, copié mot pour mot ;
   - « priorites » : exactement 3 priorités pour le prochain appel, une ligne chacune.
-- Style : tutoiement, phrases courtes et directes, aucun jargon (« axe », « levier », « point à consolider »…), aucun numéro de tour ni horodatage dans les textes, aucune note chiffrée, jamais « le code », « les mesures » ou « l'IA ».
+- Style : tutoiement, phrases courtes et directes, aucun jargon (« axe », « levier », « point à consolider »…), aucun numéro de tour ni horodatage dans les textes, aucune note chiffrée ni pourcentage de temps de parole (ils sont ajoutés automatiquement au-dessus du retour), jamais « le code », « les mesures » ou « l'IA ».
 - Tu n'entends pas la voix : ne juge ni l'intonation, ni l'énergie, ni le rythme, ni l'accent. Le coach les ajoutera s'il le souhaite.
 """
 
@@ -732,14 +733,67 @@ Dans « suivi_axes », pour CHACUNE de ces priorités, dans le même ordre et av
 - « constat » : une phrase pour le coach, qui dit ce qu'on observe dans cet appel ;
 - « tour » et « citation » : le passage qui le montre (laisse vide si non observable).
 Ce suivi est lu par le coach, pas par l'élève. Un défaut qui revient a aussi sa place dans « points » du retour.
-Si une priorité (ou une partie) suit une ancienne règle que le référentiel ne demande plus (l'ordre des questions, clôturer faute de budget), ne la reproche pas : juge seulement ce qui reste valable. S'il ne reste rien, mets "non_observable" avec le constat « Règle changée depuis ce retour. », et n'en fais ni un point ni une priorité.
+Si une priorité (ou une partie) suit une ancienne règle que le référentiel ne demande plus (l'ordre des questions, clôturer faute de budget, le soutien de la famille d'une personne non mariée, inviter le conjoint de quelqu'un qui décide seul), ne la reproche pas : juge seulement ce qui reste valable. S'il ne reste rien, mets "non_observable" avec le constat « Règle changée depuis ce retour. », et n'en fais ni un point ni une priorité.
 
 """, FORME_SUIVI
+
+
+FORME_RECURRENTE = ' "erreur_recurrente": {"titre":"","retours":[1],"constat":"","formulation":"","tour":0,"citation":""},\n'
+
+
+def retours_precedents(ctx):
+    """Les derniers retours de l'élève qui disent quelque chose, du plus récent au plus ancien."""
+    return [r for r in ctx.get("retours_precedents") or [] if r.get("points") or r.get("priorites")]
+
+
+def erreur_qui_revient(ctx):
+    """L'erreur la plus fréquente des derniers retours, toujours pas corrigée (Sabrina, 24/12/2026) :
+    l'élève la voit dans son retour. L'IA dit dans QUELS retours elle était déjà relevée, le code
+    compte. Renvoie (section de consigne, forme JSON)."""
+    precedents = retours_precedents(ctx)
+    if not precedents:
+        return "", ""
+    lignes = []
+    for i, r in enumerate(precedents, 1):
+        lignes.append(f"## Retour {i}" + (" (le plus récent)" if i == 1 else ""))
+        lignes += [f"- Point : {x}" for x in r.get("points") or []] + [f"- Priorité : {x}" for x in r.get("priorites") or []]
+    liste = "\n".join(lignes)
+    return f"""# Les derniers retours de l'élève
+{liste}
+
+Dans « erreur_recurrente », donne L'ERREUR QUI REVIENT LE PLUS SOUVENT dans ces retours ET qui n'est toujours pas corrigée dans l'appel analysé :
+- compare le fond, pas les mots : « Laisse parler le prospect » et « Moins de monologues » sont la même erreur ;
+- « retours » : les numéros de TOUS les retours ci-dessus où cette erreur précise était déjà relevée, et seulement ceux-là ;
+- « titre » : l'erreur en quelques mots, sans numéro ; « constat » : une phrase adressée à l'élève qui dit ce qu'il a encore fait dans cet appel ; « formulation » : la phrase exacte à dire la prochaine fois (ou chaîne vide) ; « tour » et « citation » : le passage de cet appel (vide si l'erreur est un oubli) ;
+- si plusieurs erreurs reviennent autant, prends la plus gênante pour l'appel ; si aucune ne revient dans cet appel, mets null ;
+- ne retiens jamais une remarque qui suit une ancienne règle (l'ordre des questions, clôturer faute de budget, le soutien de la famille d'une personne non mariée, inviter le conjoint de quelqu'un qui décide seul).
+Elle garde aussi sa place dans « points » du retour. N'y écris pas combien de fois elle est revenue.
+
+""", FORME_RECURRENTE
+
+
+def verifier_recurrente(o, nombre):
+    """Garde l'erreur qui revient seulement si elle cite de vrais retours précédents ; le compte vient d'ici."""
+    if not isinstance(o, dict) or not str(o.get("titre") or "").strip():
+        return None
+    numeros = set()
+    for x in o.get("retours") if isinstance(o.get("retours"), list) else []:
+        try:
+            numeros.add(int(x))
+        except (TypeError, ValueError):
+            continue
+    fois = len([n for n in numeros if 1 <= n <= nombre])
+    if not fois:
+        return None
+    texte = {c: str(o.get(c) or "").strip() for c in ("titre", "constat", "formulation", "citation")}
+    texte["formulation"] = re.sub(r"^(👉\s*)+", "", texte["formulation"]).strip()
+    return {**texte, "tour": o.get("tour"), "fois": fois, "sur": nombre}
 
 
 def consigne_coach(ctx, tours, mesures):
     ref = ctx["referentiel"]
     suivi, forme_suivi = suivi_des_axes(ctx)
+    recurrente, forme_recurrente = erreur_qui_revient(ctx)
     codes = ", ".join(e["code"] for e in ref["grille"])
     listes, forme_listes = listes_a_cocher(ref["grille"])
     transcript = "\n".join(f"T{t['n']} [{mmss(t['t0'])}] {t['loc']} : {t['texte']}" for t in tours)
@@ -751,7 +805,7 @@ Type d'appel déclaré : {ctx['type_appel']}. Le SETTER est l'élève évalué. 
 {ref['contenu']}
 
 {listes}
-{exemples_de_reference(ctx.get('exemples'))}{suivi}# Mesures
+{exemples_de_reference(ctx.get('exemples'))}{suivi}{recurrente}# Mesures
 Durée totale : {mmss(mesures['duree_s'])}. Part de parole du setter : {mesures['part_setter_pct']} % (la transcription rate une partie des réponses très courtes du prospect).
 Blancs de 3 s ou plus après une phrase du setter : {blancs}
 
@@ -760,7 +814,7 @@ Blancs de 3 s ou plus après une phrase du setter : {blancs}
 
 {CONSIGNE_COACH}
 Réponds UNIQUEMENT avec un objet JSON valide de cette forme (toutes les étapes {codes}). Dans tes textes, écris toujours « Salamou ‘alaykoum » en entier, jamais « Salam » ni « Salem » ; écris « AL BARAKA ». Les citations sont copiées MOT POUR MOT depuis la transcription. Dans les valeurs texte, n'utilise jamais le caractère " (guillemet droit) : utilise « ».
-{SCHEMA_COACH.replace(' "retour"', forme_listes + forme_suivi + ' "retour"', 1)}"""
+{SCHEMA_COACH.replace(' "retour"', forme_listes + forme_suivi + forme_recurrente + ' "retour"', 1)}"""
 
 
 def analyser(ctx, tours, mesures, essais=3):
@@ -832,7 +886,13 @@ def verifier(analyse, tours, ctx, mesures):
             # le 👉 est ajouté à l'affichage : l'IA l'écrit parfois elle-même (essai du 24/11)
             p["formulation"] = re.sub(r"^(👉\s*)+", "", p["formulation"]).strip()
         r["priorites"] = [str(x).strip() for x in r.get("priorites") or [] if str(x or "").strip()][:3]
+        # l'erreur qui revient fait partie du retour que le coach corrige et que l'élève lit
+        r["erreur_recurrente"] = verifier_recurrente(analyse.pop("erreur_recurrente", None), len(retours_precedents(ctx)))
+        if r["erreur_recurrente"] and not ok(r["erreur_recurrente"], "erreur_recurrente"):
+            r["erreur_recurrente"]["citation"] = ""
         analyse["retour"] = r
+        # la part de parole mesurée, pour l'écran du coach et le message de l'élève
+        analyse["temps_parole"] = {"setter": mesures["part_setter_pct"], "prospect": mesures["part_prospect_pct"]}
     for cle in ("erreurs_critiques", "regles", "mots_faiblesse", "objections", "points_forts", "axes"):
         for o in analyse.get(cle) or []:
             if not ok(o, cle):

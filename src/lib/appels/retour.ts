@@ -94,6 +94,17 @@ export interface Reussite {
   retire?: boolean;
 }
 
+/** L'erreur la plus fréquente des derniers retours, toujours là dans cet appel (Sabrina, 24/12/2026). */
+export interface ErreurRecurrente extends Citation {
+  titre: string;
+  constat?: string;
+  formulation?: string;
+  /** dans combien des `sur` derniers retours elle était déjà relevée (compté par le code, pas par l'IA) */
+  fois: number;
+  sur: number;
+  retire?: boolean;
+}
+
 /** Le retour au format de Sabrina : verdict, réussites, points à travailler, 3 priorités. */
 export interface RetourCoach {
   verdict: string;
@@ -101,6 +112,7 @@ export interface RetourCoach {
   reussites: Reussite[];
   points: PointRetour[];
   priorites: string[];
+  erreur_recurrente?: ErreurRecurrente | null;
 }
 
 /** Une priorité du dernier retour de l'élève, et ce que l'IA en observe dans cet appel (pour le coach). */
@@ -136,8 +148,10 @@ export interface Analyse {
   penalite: number;
   note_globale: number;
   alerte_duree?: string | null;
-  /** format « coach » (v0.6) : le retour lu par l'élève, sans note */
+  /** format « coach » (v0.6) : le retour lu par l'élève */
   retour?: RetourCoach;
+  /** part de parole mesurée, en % (absente des analyses d'avant le 24/12/2026) */
+  temps_parole?: { setter: number; prospect: number };
   prospect_absent?: boolean;
   clos_sans_budget?: boolean;
   /** les priorités du dernier retour de l'élève sont-elles corrigées ? (vide s'il n'en avait pas) */
@@ -241,6 +255,9 @@ function correctionsRetour(ia: RetourCoach | undefined, coach: RetourCoach | und
       else if (JSON.stringify({ ...x, retire: undefined }) !== JSON.stringify({ ...y, retire: undefined })) n++;
     });
   };
+  const rc = coach.erreur_recurrente;
+  const ri = ia.erreur_recurrente;
+  if (!!rc?.retire !== !!ri?.retire || !meme(rc?.titre, ri?.titre) || !meme(rc?.constat, ri?.constat) || !meme(rc?.formulation, ri?.formulation)) n++;
   comparer(coach.reussites, ia.reussites);
   comparer(coach.points, ia.points);
   coach.priorites.forEach((p, k) => {
@@ -281,9 +298,29 @@ export const entreGuillemets = (f: string) => {
   return t.startsWith("«") ? t : `« ${t.replace(/^«\s*|\s*»$/g, "")} »`;
 };
 
-/** Le retour au format de la coach (v0.6) : pas de note, pas de détail par étape (décision 1). */
-export function texteRetourCoach(r: RetourCoach, prenom: string): string {
+/** En setting, le setter parle au plus 60 % du temps (décision de Sidali, règle R1 du référentiel). */
+export const PAROLE_MAX_SETTER = 60;
+
+const CLE_NOTE = "📊 Ta note :";
+const CLE_PAROLE = "🗣️ Ton temps de parole :";
+const CLE_RECURRENTE = "🔁 L'erreur qui revient :";
+
+/** Les deux lignes de chiffres en tête du message (Sabrina, 24/12/2026). Le coach peut les modifier
+ * ou les effacer avant l'envoi : l'élève ne voit que ce qui reste dans le message. */
+function lignesChiffres(a: Analyse): string[] {
+  const l = [`${CLE_NOTE} ${Math.round(a.note_globale)}/100${a.penalite ? ` (dont ${pointsEnMoins(a.penalite)} en moins : le prospect n'a pas été prévenu de l'enregistrement)` : ""}`];
+  if (a.temps_parole) l.push(`${CLE_PAROLE} ${Math.round(a.temps_parole.setter)} % (objectif : ${PAROLE_MAX_SETTER} % maximum)`);
+  return l;
+}
+
+/** « relevée dans 2 de tes 4 derniers retours » */
+export const frequenceErreur = (e: Pick<ErreurRecurrente, "fois" | "sur">) =>
+  e.sur <= 1 ? "Déjà relevée dans ton dernier retour" : `Déjà relevée dans ${e.fois} de tes ${e.sur} derniers retours`;
+
+/** Le retour au format de la coach (v0.6), avec la note et le temps de parole en tête. */
+export function texteRetourCoach(r: RetourCoach, prenom: string, chiffres: string[] = []): string {
   const l: string[] = ["📞 Analyse de ton appel", "", `Salamou ‘alaykoum ${prenom},`, ""];
+  if (chiffres.length) l.push(...chiffres, "");
   if (r.verdict?.trim()) l.push(r.verdict.trim(), "");
   const pp = r.point_principal;
   if (pp && !pp.retire && pp.titre?.trim()) l.push(`⚠️ Le point principal : ${pp.titre.trim()}`, (pp.texte ?? "").trim(), "");
@@ -299,14 +336,57 @@ export function texteRetourCoach(r: RetourCoach, prenom: string): string {
     if (p.suite?.trim()) l.push(p.suite.trim());
     l.push("");
   });
+  const er = r.erreur_recurrente;
+  if (er && !er.retire && er.titre?.trim()) {
+    l.push(`${CLE_RECURRENTE} ${er.titre.trim()}`, `${frequenceErreur(er)}, et encore dans cet appel.${er.constat?.trim() ? ` ${er.constat.trim()}` : ""}`);
+    if (er.formulation?.trim()) l.push(`👉 ${entreGuillemets(er.formulation)}`);
+    l.push("");
+  }
   const priorites = (r.priorites ?? []).filter((x) => (x ?? "").trim());
   if (priorites.length) l.push("🎯 Pour ton prochain appel, en priorité", ...priorites.map((x, i) => `${i + 1}. ${x.trim()}`));
   return l.join("\n").trim();
 }
 
+/** Ce que l'élève voit en encadrés au-dessus du message, relu dans le message lui-même. */
+export interface MessageDecoupe {
+  note: number | null;
+  detailNote: string | null;
+  parole: number | null;
+  recurrente: { titre: string; texte: string } | null;
+  /** le reste du message, sans ces passages */
+  reste: string;
+}
+
+/**
+ * Sépare la note, le temps de parole et l'erreur qui revient du reste du message. On lit le message
+ * envoyé (et pas l'analyse) : si le coach a corrigé ou effacé une ligne, l'élève voit sa version.
+ */
+export function decouperMessage(message: string): MessageDecoupe {
+  const d: MessageDecoupe = { note: null, detailNote: null, parole: null, recurrente: null, reste: "" };
+  const garde: string[] = [];
+  const lignes = message.split("\n");
+  for (let i = 0; i < lignes.length; i++) {
+    const x = lignes[i].trim();
+    const note = x.startsWith(CLE_NOTE) ? x.match(/:\s*(\d{1,3})\s*\/\s*100\s*(?:\((.+)\))?/) : null;
+    const parole = x.startsWith(CLE_PAROLE) ? x.match(/:\s*(\d{1,3})\s*%/) : null;
+    if (note && d.note == null && Number(note[1]) <= 100) {
+      d.note = Number(note[1]);
+      d.detailNote = note[2] ?? null;
+    } else if (parole && d.parole == null && Number(parole[1]) <= 100) {
+      d.parole = Number(parole[1]);
+    } else if (x.startsWith(CLE_RECURRENTE) && !d.recurrente) {
+      const bloc: string[] = [];
+      while (i + 1 < lignes.length && lignes[i + 1].trim()) bloc.push(lignes[++i].trim());
+      d.recurrente = { titre: x.slice(CLE_RECURRENTE.length).trim(), texte: bloc.join("\n") };
+    } else garde.push(lignes[i]);
+  }
+  d.reste = garde.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return d;
+}
+
 /** Le texte que le coach transmet à l'élève (copier ou PDF). */
 export function texteEleve(a: Analyse, prenom: string): string {
-  if (a.retour) return texteRetourCoach(a.retour, prenom);
+  if (a.retour) return texteRetourCoach(a.retour, prenom, lignesChiffres(a));
   const note = Math.round(a.note_globale);
   const lignes: string[] = [];
   let entete = `Note : ${note}/100`;

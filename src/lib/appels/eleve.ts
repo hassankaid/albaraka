@@ -41,7 +41,7 @@ export const REGLAGES_PAR_DEFAUT: ReglagesAppels = {
   coach_responsable: null,
 };
 
-/** Un appel tel que l'élève le voit (mes_appels / mon_appel) : jamais l'analyse de l'IA ni la note. */
+/** Un appel tel que l'élève le voit (mes_appels / mon_appel) : jamais l'analyse de l'IA. */
 export interface AppelEleve {
   id: string;
   cree_le: string;
@@ -65,6 +65,8 @@ export interface AppelEleve {
   coach: string | null;
   /** bibliothèque des meilleurs appels : proposé par le coach, accepté ou refusé par l'élève */
   biblio: "propose" | "accepte" | "refuse" | null;
+  /** la note écrite dans le message du coach (absente des retours d'avant le 24/12/2026) */
+  note?: number | null;
 }
 
 export interface AppelEleveDetail extends AppelEleve {

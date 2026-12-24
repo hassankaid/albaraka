@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { avecVoix, compterCorrections, duree, mmss, prenom, recalculer, texteEleve, tourA, type Analyse, type Axe, type Tour } from "./retour";
+import { decouperMessage, frequenceErreur, avecVoix, compterCorrections, duree, mmss, prenom, recalculer, texteEleve, tourA, type Analyse, type Axe, type Tour } from "./retour";
 
 const ia: Analyse = {
   erreurs_critiques: [],
@@ -126,9 +126,9 @@ describe("format de la coach (référentiel v0.6, 24/11/2026)", () => {
     },
   };
 
-  it("le texte de l'élève suit sa structure, sans note ni étapes (décision 1)", () => {
+  it("le texte de l'élève suit sa structure, avec la note en tête et sans le détail des étapes", () => {
     const t = texteEleve(coach, "Yanis");
-    expect(t.startsWith("📞 Analyse de ton appel\n\nSalamou ‘alaykoum Yanis,\n\nGlobalement, ton appel est plutôt pas mal 👏")).toBe(true);
+    expect(t.startsWith("📞 Analyse de ton appel\n\nSalamou ‘alaykoum Yanis,\n\n📊 Ta note : 74/100 (dont 3 points en moins : le prospect n'a pas été prévenu de l'enregistrement)\n\nGlobalement, ton appel est plutôt pas mal 👏")).toBe(true);
     expect(t).toContain("✅ Ce qui a bien marché\n• La question du temps est bien amenée.");
     expect(t).not.toContain("Retirée");
     expect(t).toContain("1. Le conjoint\nTu as demandé « il est au courant ? ».\n👉 « Est-ce qu'aujourd'hui ton époux te soutient dans ce projet ? »");
@@ -136,7 +136,10 @@ describe("format de la coach (référentiel v0.6, 24/11/2026)", () => {
     expect(t).toContain("2. Pas de phrases administratives (moins grave)");
     expect(t).not.toContain("Point retiré");
     expect(t).toContain("🎯 Pour ton prochain appel, en priorité\n1. Le conjoint.");
-    expect(t).not.toMatch(/\/100|\/10|Note/);
+    expect(t).not.toMatch(/\/10\b(?!0)/);
+    expect(t).not.toMatch(/temps de parole|erreur qui revient/);
+    // la note suit les corrections du coach
+    expect(texteEleve({ ...coach, note_globale: 81, penalite: 0 }, "Yanis")).toContain("📊 Ta note : 81/100\n\n");
   });
 
   it("le point principal remplace le verdict seul quand il domine l'appel", () => {
@@ -153,6 +156,54 @@ describe("format de la coach (référentiel v0.6, 24/11/2026)", () => {
     r.points.push({ titre: "Son accent", constat: "À aborder directement." });
     r.priorites[2] = "Pas de blanc.";
     expect(compterCorrections(coach, { ...coach, retour: r })).toBe(4);
+  });
+});
+
+describe("note, temps de parole et erreur qui revient (Sabrina, 24/12/2026)", () => {
+  const complet: Analyse = {
+    ...ia,
+    penalite: 0,
+    note_globale: 65.6,
+    temps_parole: { setter: 64.8, prospect: 35.2 },
+    retour: {
+      verdict: "Un appel correct.",
+      reussites: [],
+      points: [{ titre: "Laisse parler", constat: "Trop long." }],
+      priorites: ["Laisser parler."],
+      erreur_recurrente: { titre: "Laisse parler le prospect", constat: "Tu as expliqué la conférence pendant une minute.", formulation: "Et toi, tu en penses quoi ?", fois: 2, sur: 4 },
+    },
+  };
+
+  it("sont dans le message, et l'élève les retrouve en encadrés", () => {
+    const t = texteEleve(complet, "Yanis");
+    expect(t).toContain("📊 Ta note : 66/100\n🗣️ Ton temps de parole : 65 % (objectif : 60 % maximum)\n\nUn appel correct.");
+    const d = decouperMessage(t);
+    expect(d).toMatchObject({ note: 66, parole: 65, detailNote: null });
+    expect(d.recurrente).toEqual({
+      titre: "Laisse parler le prospect",
+      texte: "Déjà relevée dans 2 de tes 4 derniers retours, et encore dans cet appel. Tu as expliqué la conférence pendant une minute.\n👉 « Et toi, tu en penses quoi ? »",
+    });
+    expect(d.reste).not.toMatch(/📊|🗣️|🔁/);
+    expect(d.reste).toContain("⚠️ Points à travailler");
+    expect(d.reste).toContain("🎯 Pour ton prochain appel, en priorité\n1. Laisser parler.");
+  });
+
+  it("l'élève voit ce que le coach a envoyé : une ligne effacée disparaît, une note corrigée change", () => {
+    const t = texteEleve(complet, "Yanis").replace("66/100", "70/100").replace(/🗣️.*\n/u, "");
+    expect(decouperMessage(t)).toMatchObject({ note: 70, parole: null });
+  });
+
+  it("un ancien message reste entier", () => {
+    const ancien = "📞 Analyse de ton appel\n\nSalamou ‘alaykoum Yanis,\n\nGlobalement, pas mal 👏";
+    expect(decouperMessage(ancien)).toEqual({ note: null, detailNote: null, parole: null, recurrente: null, reste: ancien });
+  });
+
+  it("le coach peut retirer l'erreur qui revient, et la correction est comptée", () => {
+    const r = structuredClone(complet.retour!);
+    r.erreur_recurrente!.retire = true;
+    expect(texteEleve({ ...complet, retour: r }, "Yanis")).not.toContain("🔁");
+    expect(compterCorrections(complet, { ...complet, retour: r })).toBe(1);
+    expect(frequenceErreur({ fois: 1, sur: 1 })).toBe("Déjà relevée dans ton dernier retour");
   });
 });
 

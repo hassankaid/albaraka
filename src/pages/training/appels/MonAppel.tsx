@@ -1,6 +1,6 @@
 // La fiche d'un appel côté élève : le retour de son coach, l'enregistrement, la transcription
-// et son auto-analyse. L'élève ne voit jamais l'analyse de l'IA ni la note : seulement le
-// message que son coach lui a envoyé. Cahier de Sidali du 07/11/2026, section 2.
+// et son auto-analyse. L'élève ne voit que le message que son coach lui a envoyé : la note et le
+// temps de parole y sont depuis le 24/12/2026. Cahier de Sidali du 07/11/2026, section 2.
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -9,6 +9,7 @@ import { ArrowLeft, Clock, Loader2, Star, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { marquerRetourLu, repondreBibliotheque, supprimerMonAppel, useEcouteMonAppel, useMesAppels, useMonAppel } from "@/hooks/useMesAppels";
 import { PanneauEcoute, useLecteur } from "@/components/appels/PanneauEcoute";
+import { RetourEleve } from "@/components/appels/RetourEleve";
 import { avecVoix, duree, nomType, prenom } from "@/lib/appels/retour";
 import { nomNature, nomResultat } from "@/lib/appels/eleve";
 import { useAuth } from "@/hooks/useAuth";
@@ -127,7 +128,7 @@ export default function MonAppel() {
                 Le retour de {a.coach || "ton coach"}
                 {a.envoye_le ? ` · ${jour(a.envoye_le)}` : ""}
               </p>
-              <pre className="mt-3 whitespace-pre-wrap font-sans text-sm leading-relaxed">{a.message}</pre>
+              <RetourEleve message={a.message} />
             </section>
           ) : a.etat === "a_refaire" ? (
             <section className="space-y-3 rounded-xl border border-red-500/40 bg-red-500/5 p-5" data-testid="appel-a-refaire">
