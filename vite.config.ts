@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
+import { regrouperPetitsFichiers, tunnelsSansPlateforme } from "./vite.regroupement";
 
 /**
  * En développement, `/site-vitrine/*` sert `vitrine.html` — le même aiguillage
@@ -119,7 +120,7 @@ export default defineConfig(({ command }) => ({
       overlay: false,
     },
   },
-  plugins: [react(), siteVitrineEnDev(), apiAppelsEnDev(), plateformeSousAppHtml(), versionPubliee()],
+  plugins: [react(), siteVitrineEnDev(), apiAppelsEnDev(), plateformeSousAppHtml(), versionPubliee(), tunnelsSansPlateforme()],
   build: {
     rollupOptions: {
       // Deux applications, deux portes d'entrée : la plateforme (et les
@@ -128,6 +129,7 @@ export default defineConfig(({ command }) => ({
         main: path.resolve(__dirname, "index.html"),
         vitrine: path.resolve(__dirname, "vitrine.html"),
       },
+      output: { manualChunks: regrouperPetitsFichiers(__dirname) },
     },
   },
   resolve: {
