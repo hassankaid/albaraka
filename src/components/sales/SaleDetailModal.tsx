@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { abonnementStripeEnCours, dateTenueParStripe, estNonReglee } from "@/lib/abonnementStripe";
+import { estEnRetard } from "@/lib/echeanceRetard";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -50,15 +51,10 @@ interface SaleDetailModalProps {
   onUpdated: () => void;
 }
 
-const getPaymentStatusInfo = (status: string, dueDate: string) => {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const due = new Date(dueDate);
-  due.setHours(0, 0, 0, 0);
-
+const getPaymentStatusInfo = (status: string, dueDate: string, subscriptionId: string | null) => {
   if (status === "paid") return { label: "Payé", className: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30" };
   if (status === "cancelled" || status === "lost") return { label: "Perdu", className: "bg-red-500/20 text-red-300 border-red-500/30 line-through" };
-  if (status === "late" || (status === "pending" && due < today)) return { label: "En retard", className: "bg-orange-500/20 text-orange-300 border-orange-500/30" };
+  if (estEnRetard({ status, due_date: dueDate, stripe_subscription_id: subscriptionId })) return { label: "En retard", className: "bg-orange-500/20 text-orange-300 border-orange-500/30" };
   return { label: "En attente", className: "bg-yellow-500/20 text-yellow-300 border-yellow-500/30" };
 };
 
@@ -703,7 +699,7 @@ export default function SaleDetailModal({
               <TableBody>
                 {payments.map((p) => {
                   const isEditing = editingId === p.id;
-                  const statusInfo = getPaymentStatusInfo(p.status, p.due_date);
+                  const statusInfo = getPaymentStatusInfo(p.status, p.due_date, p.stripe_subscription_id);
 
                   if (isEditing && isCeo) {
                     return (
@@ -963,7 +959,7 @@ export default function SaleDetailModal({
                 "Methode", que le tableau ne pouvait pas afficher a cette largeur. */}
             <div className="space-y-2 sm:hidden">
               {payments.map((p) => {
-                const statusInfo = getPaymentStatusInfo(p.status, p.due_date);
+                const statusInfo = getPaymentStatusInfo(p.status, p.due_date, p.stripe_subscription_id);
 
                 if (editingId === p.id && isCeo) {
                   return (

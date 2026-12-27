@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { estEnRetard } from "@/lib/echeanceRetard";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
@@ -46,15 +47,9 @@ interface PaymentRow {
 }
 
 const getPaymentStatusInfo = (status: string, dueDate: string, subscriptionId?: string | null) => {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const due = new Date(dueDate);
-  due.setHours(0, 0, 0, 0);
-
   if (status === "paid") return { label: "Payé", className: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30", key: "paid" };
   if (status === "cancelled" || status === "lost") return { label: "Perdu", className: "bg-zinc-700/50 text-zinc-400 border-zinc-600/30", key: "lost" };
-  if (status === "late") return { label: "En retard", className: "bg-red-500/20 text-red-300 border-red-500/30", key: "late" };
-  if (status === "pending" && due < today) return { label: "En retard", className: "bg-red-500/20 text-red-300 border-red-500/30", key: "late" };
+  if (estEnRetard({ status, due_date: dueDate, stripe_subscription_id: subscriptionId })) return { label: "En retard", className: "bg-red-500/20 text-red-300 border-red-500/30", key: "late" };
   // Échéance à venir sans abonnement Stripe derrière : rien ne la prélèvera
   // (cas des replanifications dont le lien n'a pas été utilisé, 12/11/2026).
   if (status === "pending" && subscriptionId === null) {
@@ -810,7 +805,7 @@ export default function Payments() {
 
     if (statusFilters.length > 0) {
       result = result.filter((p) => {
-        const info = getPaymentStatusInfo(p.status, p.due_date);
+        const info = getPaymentStatusInfo(p.status, p.due_date, p.stripe_subscription_id);
         return statusFilters.includes(info.key);
       });
     }
@@ -891,9 +886,8 @@ export default function Payments() {
     }
     return 0;
   }, [allPayments, isCeo, periodFilter]);
-  const today = new Date().toISOString().split("T")[0];
   const totalOverdue = kpiPayments
-    .filter((p) => (p.status === "pending" && p.due_date < today) || p.status === "late")
+    .filter((p) => estEnRetard(p))
     .reduce((s, p) => s + p.amount, 0);
   const totalLost = kpiPayments
     .filter((p) => p.status === "lost" || p.status === "cancelled")
