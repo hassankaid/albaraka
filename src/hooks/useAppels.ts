@@ -67,6 +67,10 @@ export interface AppelDetail extends AppelResume {
   valideur: { full_name: string | null } | null;
   auto_bien: string | null;
   auto_bloque: string | null;
+  /** l'élève a confirmé avoir réécouté son appel en entier (absent avant le 27/12/2026) */
+  auto_reecoute: boolean | null;
+  /** l'auto-critique collée par le coach quand c'est lui qui dépose l'appel */
+  auto_critique: string | null;
   message: string | null;
   message_genere: string | null;
   motif_refus: string | null;
@@ -118,7 +122,7 @@ export function useAppel(id: string | undefined) {
           CHAMPS_RESUME +
             ", fichier_nom, fichier_path, audio_path, audio_supprime_le, prospect_informe, voix_inversees, transcription, mesures, " +
             "analyse_ia, analyse_coach, nb_corrections, exemple_reference, referentiel_version, valide_le, " +
-            "auto_bien, auto_bloque, message, message_genere, motif_refus, " +
+            "auto_bien, auto_bloque, auto_reecoute, auto_critique, message, message_genere, motif_refus, " +
             "valideur:profiles!appels_analyses_valide_par_fkey(full_name)",
         )
         .eq("id", id)
@@ -199,7 +203,7 @@ export async function televerser(chemin: string, fichier: Blob, type: string, on
  * reste relançable).
  */
 export async function envoyerAppel(
-  p: { fichier: File; eleveId: string; typeAppel: string; prospectInforme: boolean },
+  p: { fichier: File; eleveId: string; typeAppel: string; prospectInforme: boolean; autoCritique?: string },
   onProgres: (pourcent: number) => void,
 ): Promise<string> {
   const { data: session } = await supabase.auth.getSession();
@@ -216,6 +220,7 @@ export async function envoyerAppel(
     fichier_path: chemin,
     fichier_nom: p.fichier.name.slice(0, 200),
     prospect_informe: p.prospectInforme,
+    auto_critique: p.autoCritique?.trim().slice(0, 4000) || null,
     ...(modeEssai() ? { essai_de: uid } : {}),
   });
   if (error) throw error;

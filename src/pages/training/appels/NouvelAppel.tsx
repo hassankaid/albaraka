@@ -1,5 +1,5 @@
 // « Envoyer un appel » : l'élève dit de quel appel il s'agit, dépose (ou enregistre) son appel,
-// le réécoute, remplit son auto-analyse, puis confirme l'envoi à son coach.
+// le réécoute, remplit son auto-critique, puis confirme l'envoi à son coach.
 // Cahier de Sidali du 07/11/2026, section 2. Rien ne part au coach avant la confirmation.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -30,6 +30,7 @@ import {
   sauverMorceau,
   soumettreAppel,
   supprimerMonAppel,
+  useEcouteMonAppel,
   useMesAppels,
   useMonAppel,
   type LeadEleve,
@@ -42,8 +43,10 @@ import { useAuth } from "@/hooks/useAuth";
 import { prenom } from "@/lib/appels/retour";
 import { nomType } from "@/lib/appels/retour";
 import {
+  composerPoints,
   envoisRestants,
   jourRemiseAZero,
+  manqueAutoCritique,
   FORMATS_ACCEPTES,
   modeEssai,
   NATURES,
@@ -57,6 +60,53 @@ import {
   type ResultatAppel,
   type RoleAppel,
 } from "@/lib/appels/eleve";
+
+/** Deux réponses courtes et numérotées, plutôt qu'un seul grand champ où « bonne connexion » suffisait. */
+function DeuxPoints({ titre, aide, exemples, valeurs, onChange, testid }: { titre: string; aide: string; exemples: string[]; valeurs: string[]; onChange: (v: string[]) => void; testid: string }) {
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-semibold">
+        {titre} <span className="text-red-500">*</span>
+      </legend>
+      <p className="text-xs text-muted-foreground">{aide}</p>
+      {valeurs.map((v, i) => (
+        <div key={i} className="flex items-start gap-2.5">
+          <span className="mt-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">{i + 1}</span>
+          <Textarea
+            rows={2}
+            value={v}
+            aria-label={`${titre}, point ${i + 1}`}
+            onChange={(e) => onChange(valeurs.map((x, j) => (j === i ? e.target.value : x)))}
+            placeholder={exemples[i]}
+            data-testid={`${testid}-${i + 1}`}
+          />
+        </div>
+      ))}
+    </fieldset>
+  );
+}
+
+/** Un enregistrement fait par le navigateur n'annonce pas sa durée : aller à la fin la fait calculer. */
+function LecteurAppel({ src }: { src: string }) {
+  return (
+    <audio
+      src={src}
+      controls
+      preload="metadata"
+      className="w-full"
+      onLoadedMetadata={(e) => {
+        const a = e.currentTarget;
+        if (Number.isFinite(a.duration)) return;
+        const revenir = () => {
+          a.removeEventListener("durationchange", revenir);
+          a.currentTime = 0;
+        };
+        a.addEventListener("durationchange", revenir);
+        a.currentTime = 1e9;
+      }}
+    />
+  );
+}
 
 type Etape = "appel" | "enregistrement" | "auto_analyse" | "envoye";
 type Mode = "visio" | "micro" | "fichier";
@@ -127,14 +177,19 @@ export default function NouvelAppel() {
   const ecoute = useMemo(() => (fichier ? URL.createObjectURL(fichier) : null), [fichier]);
   useEffect(() => () => void (ecoute && URL.revokeObjectURL(ecoute)), [ecoute]);
 
-  const [bien, setBien] = useState("");
-  const [bloque, setBloque] = useState("");
+  const [reecoute, setReecoute] = useState(false);
+  const [bien, setBien] = useState(["", ""]);
+  const [ameliorer, setAmeliorer] = useState(["", ""]);
   const [resultat, setResultat] = useState<ResultatAppel | null>(null);
   const [informe, setInforme] = useState(false);
   const [confirmation, setConfirmation] = useState(false);
   const [envoi, setEnvoi] = useState(false);
 
-  // Reprise d'un brouillon. Le fichier complet est déjà sur la plateforme : il reste l'auto-analyse.
+  // brouillon repris : le fichier n'est plus dans le navigateur, on réécoute celui de la plateforme
+  const { data: ecouteBrouillon } = useEcouteMonAppel(!fichier && brouillon?.fichier_present ? brouillon : undefined);
+  const sourceEcoute = ecoute ?? ecouteBrouillon ?? null;
+
+  // Reprise d'un brouillon. Le fichier complet est déjà sur la plateforme : il reste l'auto-critique.
   // Sinon l'enregistrement a été coupé (onglet fermé, connexion perdue) : on le reconstitue à partir
   // des morceaux sauvegardés, jusqu'à l'instant de la coupure.
   useEffect(() => {
@@ -181,7 +236,9 @@ export default function NouvelAppel() {
   // le lead est facultatif pour un vrai appel (retour de Sidali du 06/12)
   const appelComplet = !!nature && !!role && !!typeAppel;
   // vrai appel : le résultat, et l'accord du prospect pour l'enregistrement
-  const autoAnalyseOk = bien.trim().length >= 10 && bloque.trim().length >= 10 && (nature !== "vrai" || (!!resultat && informe));
+  const manque =
+    manqueAutoCritique({ reecoute, bien, ameliorer }) ??
+    (nature === "vrai" && !resultat ? "Indique le résultat de ton appel." : nature === "vrai" && !informe ? "Confirme l'accord de ton prospect pour l'enregistrement." : null);
 
   function choisirFichier(f: File | undefined) {
     setErreurFichier(null);
@@ -198,7 +255,7 @@ export default function NouvelAppel() {
   const nouvelAppel = (capture: "fichier" | "micro" | "visio") => ({ nature: nature!, typeAppel: typeAppel!, leadId: lead?.id ?? null, horsCrm, capture });
 
   // « Valider l'enregistrement » : le fichier part sur la plateforme (en brouillon) pendant que
-  // l'élève remplit son auto-analyse.
+  // l'élève remplit son auto-critique.
   async function validerEnregistrement() {
     if (!fichier || !nature || !typeAppel) return;
     setEtape("auto_analyse");
@@ -235,7 +292,7 @@ export default function NouvelAppel() {
     if (depot.etat !== "fait") return;
     setEnvoi(true);
     try {
-      await soumettreAppel({ id: depot.id, bien, bloque, resultat: nature === "vrai" ? resultat : null, prospectInforme: nature === "vrai" ? informe : true });
+      await soumettreAppel({ id: depot.id, bien: composerPoints(bien), bloque: composerPoints(ameliorer), reecoute, resultat: nature === "vrai" ? resultat : null, prospectInforme: nature === "vrai" ? informe : true });
       qc.invalidateQueries({ queryKey: ["mes-appels"] });
       setEtape("envoye");
     } catch (e) {
@@ -285,7 +342,7 @@ export default function NouvelAppel() {
         {[
           { cle: "appel", nom: "L'appel" },
           { cle: "enregistrement", nom: "L'enregistrement" },
-          { cle: "auto_analyse", nom: "Ton auto-analyse" },
+          { cle: "auto_analyse", nom: "Ton auto-critique" },
         ].map((e, i, toutes) => {
           const rang = toutes.findIndex((x) => x.cle === etape);
           return (
@@ -560,26 +617,8 @@ export default function NouvelAppel() {
                 </div>
               </div>
               <div>
-                <p className="mb-1.5 text-sm font-semibold">Réécoute ton appel avant de l'envoyer</p>
-                {ecoute && (
-                  <audio
-                    src={ecoute}
-                    controls
-                    preload="metadata"
-                    className="w-full"
-                    // Un enregistrement fait par le navigateur n'annonce pas sa durée : aller à la fin la fait calculer.
-                    onLoadedMetadata={(e) => {
-                      const a = e.currentTarget;
-                      if (Number.isFinite(a.duration)) return;
-                      const revenir = () => {
-                        a.removeEventListener("durationchange", revenir);
-                        a.currentTime = 0;
-                      };
-                      a.addEventListener("durationchange", revenir);
-                      a.currentTime = 1e9;
-                    }}
-                  />
-                )}
+                <p className="mb-1.5 text-sm font-semibold">Vérifie ton enregistrement</p>
+                {ecoute && <LecteurAppel src={ecoute} />}
                 <p className="mt-1.5 text-xs text-muted-foreground">
                   Si le lecteur reste muet, ton navigateur ne sait pas lire ce format : tu peux quand même l'envoyer, il sera converti à la réception.
                 </p>
@@ -603,26 +642,40 @@ export default function NouvelAppel() {
         </div>
       )}
 
-      {/* ─────────────── 3. l'auto-analyse ─────────────── */}
+      {/* ─────────────── 3. l'auto-critique ─────────────── */}
       {etape === "auto_analyse" && (
         <div className="space-y-5 rounded-xl border border-border bg-card p-5" data-testid="auto-analyse">
           <div>
-            <h2 className="text-lg font-bold">Avant d'envoyer à ton coach</h2>
-            <p className="text-sm text-muted-foreground">Ton coach lira tes réponses à côté de l'appel.</p>
+            <h2 className="text-lg font-bold">Ton auto-critique</h2>
+            <p className="text-sm text-muted-foreground">Réécoute-toi et juge ton appel toi-même, avant de lire le retour de ton coach. C'est là que tu progresses le plus vite.</p>
           </div>
 
-          <div className="space-y-1.5">
-            <label htmlFor="auto-bien" className="text-sm font-semibold">
-              Qu'est-ce que tu as bien fait pendant cet appel ? <span className="text-red-500">*</span>
+          <div className="space-y-3 rounded-lg border border-border p-3.5">
+            {sourceEcoute && <LecteurAppel src={sourceEcoute} />}
+            <label className="flex cursor-pointer items-start gap-2 text-sm">
+              <Checkbox checked={reecoute} onCheckedChange={(v) => setReecoute(v === true)} className="mt-0.5" data-testid="auto-reecoute" />
+              <span className="font-medium">
+                J'ai réécouté mon appel en entier. <span className="text-red-500">*</span>
+              </span>
             </label>
-            <Textarea id="auto-bien" rows={3} value={bien} onChange={(e) => setBien(e.target.value)} placeholder="Écris au moins une phrase…" data-testid="auto-bien" />
           </div>
-          <div className="space-y-1.5">
-            <label htmlFor="auto-bloque" className="text-sm font-semibold">
-              Où as-tu bloqué ? <span className="text-red-500">*</span>
-            </label>
-            <Textarea id="auto-bloque" rows={3} value={bloque} onChange={(e) => setBloque(e.target.value)} placeholder="Écris au moins une phrase…" data-testid="auto-bloque" />
-          </div>
+
+          <DeuxPoints
+            titre="2 points bien faits"
+            aide="Parle d'un moment précis de l'appel."
+            exemples={["Ex. : j'ai creusé pourquoi il veut changer de travail.", "Ex. : j'ai proposé une fourchette quand il a hésité sur le budget."]}
+            valeurs={bien}
+            onChange={setBien}
+            testid="auto-bien"
+          />
+          <DeuxPoints
+            titre="2 points à améliorer"
+            aide="Dis ce qui s'est passé, et ce que tu feras la prochaine fois."
+            exemples={["Ex. : j'ai trop expliqué la conférence, je poserai une question plus tôt.", "Ex. : je lui ai coupé la parole deux fois, je laisserai un silence."]}
+            valeurs={ameliorer}
+            onChange={setAmeliorer}
+            testid="auto-ameliorer"
+          />
 
           {nature === "vrai" && (
             <>
@@ -677,13 +730,13 @@ export default function NouvelAppel() {
             <Button variant="ghost" className="gap-2 text-muted-foreground" onClick={recommencer} disabled={depot.etat === "en_cours" || envoi}>
               <Trash2 className="h-4 w-4" /> Supprimer et recommencer
             </Button>
-            <Button size="lg" disabled={!autoAnalyseOk || depot.etat !== "fait" || envoi} onClick={() => setConfirmation(true)} data-testid="envoyer-au-coach">
+            <Button size="lg" disabled={!!manque || depot.etat !== "fait" || envoi} onClick={() => setConfirmation(true)} data-testid="envoyer-au-coach">
               Envoyer à mon coach
             </Button>
           </div>
-          {!autoAnalyseOk && (
-            <p className="text-right text-xs text-muted-foreground">
-              {nature === "vrai" ? "Réponds aux deux questions, indique le résultat et confirme l'accord de ton prospect pour pouvoir envoyer ton appel." : "Réponds aux deux questions pour pouvoir envoyer ton appel."}
+          {manque && (
+            <p className="text-right text-xs text-muted-foreground" data-testid="ce-qui-manque">
+              {manque}
             </p>
           )}
         </div>

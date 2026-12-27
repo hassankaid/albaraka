@@ -7,6 +7,7 @@ import { FileAudio, Loader2, Search, Upload, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import { chercherEleves, demarrerAppel, envoyerAppel, extension, EXTENSIONS_APPEL, TAILLE_MAX_APPEL, useAppel } from "@/hooks/useAppels";
@@ -85,6 +86,7 @@ export function DeposerAppel({ open, onOpenChange }: { open: boolean; onOpenChan
   const [type, setType] = useState("setting_ads");
   const [fichier, setFichier] = useState<File | null>(null);
   const [informe, setInforme] = useState(false);
+  const [autoCritique, setAutoCritique] = useState("");
   const [envoi, setEnvoi] = useState<number | null>(null);
   const [appelId, setAppelId] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -98,6 +100,7 @@ export function DeposerAppel({ open, onOpenChange }: { open: boolean; onOpenChan
     setEleve(null);
     setFichier(null);
     setInforme(false);
+    setAutoCritique("");
     setEnvoi(null);
     setAppelId(null);
     setErreur(null);
@@ -123,7 +126,7 @@ export function DeposerAppel({ open, onOpenChange }: { open: boolean; onOpenChan
     setEnvoi(0);
     let id: string;
     try {
-      id = await envoyerAppel({ fichier, eleveId: eleve.id, typeAppel: type, prospectInforme: informe }, setEnvoi);
+      id = await envoyerAppel({ fichier, eleveId: eleve.id, typeAppel: type, prospectInforme: informe, autoCritique }, setEnvoi);
     } catch (e) {
       setEnvoi(null);
       setErreur(e instanceof Error ? e.message : "L'envoi a échoué. Réessaie.");
@@ -243,6 +246,21 @@ export function DeposerAppel({ open, onOpenChange }: { open: boolean; onOpenChan
                 {fichier && <span className="text-xs font-medium text-muted-foreground">Changer</span>}
               </div>
               <p className="text-xs text-muted-foreground">Depuis le téléphone : choisis le fichier dans « Enregistrements », « Fichiers » ou WhatsApp.</p>
+            </div>
+
+            <div className="space-y-2">
+              <label htmlFor="auto-critique-collee" className="block text-sm font-semibold">
+                4. L'auto-critique de l'élève <span className="font-normal text-muted-foreground">(facultatif)</span>
+              </label>
+              <Textarea
+                id="auto-critique-collee"
+                rows={4}
+                value={autoCritique}
+                onChange={(e) => setAutoCritique(e.target.value)}
+                placeholder="Colle ici le message de l'élève : ce qu'il a bien fait, ce qu'il doit améliorer."
+                data-testid="auto-critique-collee"
+              />
+              <p className="text-xs text-muted-foreground">Tu la retrouveras à côté de l'appel, au moment de valider le retour.</p>
             </div>
 
             <label className="flex cursor-pointer items-start gap-2.5 text-sm">

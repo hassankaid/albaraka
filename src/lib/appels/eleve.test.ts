@@ -15,8 +15,7 @@ import {
   trierFile,
   typesDuRole,
   type AppelEleve,
-  type LigneFile,
-} from "@/lib/appels/eleve";
+  type LigneFile, composerPoints, manqueAutoCritique } from "@/lib/appels/eleve";
 
 const H = 3600000;
 const maintenant = new Date("2026-12-03T12:00:00Z").getTime();
@@ -175,5 +174,20 @@ describe("mode essai", () => {
     localStorage.setItem("appels-essai", "1");
     expect(modeEssai("plateforme.albarakaecosysteme.com")).toBe(true);
     localStorage.removeItem("appels-essai");
+  });
+});
+
+describe("auto-critique (2 points bien faits, 2 points à améliorer)", () => {
+  const plein = { reecoute: true, bien: ["J'ai creusé son objectif.", "J'ai obtenu une fourchette."], ameliorer: ["J'ai trop expliqué.", "Je lui ai coupé la parole."] };
+
+  it("dit ce qui manque, dans l'ordre de l'écran", () => {
+    expect(manqueAutoCritique({ ...plein, reecoute: false })).toMatch(/Réécoute ton appel/);
+    expect(manqueAutoCritique({ ...plein, bien: ["J'ai creusé son objectif.", ""] })).toMatch(/2 points bien faits/);
+    expect(manqueAutoCritique({ ...plein, ameliorer: ["connexion", "J'ai trop expliqué."] })).toMatch(/2 points à améliorer/);
+    expect(manqueAutoCritique(plein)).toBeNull();
+  });
+
+  it("numérote les points, une ligne chacun", () => {
+    expect(composerPoints([" J'ai creusé\n\nson objectif. ", "J'ai obtenu une fourchette."])).toBe("1. J'ai creusé son objectif.\n2. J'ai obtenu une fourchette.");
   });
 });

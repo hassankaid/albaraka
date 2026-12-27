@@ -361,3 +361,21 @@ export function erreurGrille(grille: EtapeGrille[]): string | null {
   const total = grille.reduce((s, e) => s + Number(e.poids), 0);
   return total === 100 ? null : `Les poids des étapes doivent faire 100 (ils font ${total}).`;
 }
+
+// ── auto-critique (demande de Sabrina du 25/12/2026) : après avoir réécouté son appel en entier,
+// l'élève donne 2 points bien faits et 2 points à améliorer.
+export const NB_POINTS_AUTO_CRITIQUE = 2;
+const MIN_POINT = 10;
+
+export const pointsComplets = (points: string[]) => points.length >= NB_POINTS_AUTO_CRITIQUE && points.every((p) => p.trim().length >= MIN_POINT);
+
+/** « 1. … » puis « 2. … », une ligne par point : c'est ce texte que le coach lit à côté de l'appel. */
+export const composerPoints = (points: string[]) => points.map((p, i) => `${i + 1}. ${p.trim().replace(/\s*\n+\s*/g, " ")}`).join("\n");
+
+/** Ce qui manque encore pour pouvoir envoyer l'appel, ou null quand tout est rempli. */
+export function manqueAutoCritique(a: { reecoute: boolean; bien: string[]; ameliorer: string[] }): string | null {
+  if (!a.reecoute) return "Réécoute ton appel en entier, puis coche la case.";
+  if (!pointsComplets(a.bien)) return "Donne 2 points bien faits, avec une phrase pour chacun.";
+  if (!pointsComplets(a.ameliorer)) return "Donne 2 points à améliorer, avec une phrase pour chacun.";
+  return null;
+}

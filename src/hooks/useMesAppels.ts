@@ -116,13 +116,14 @@ export async function recupererEnregistrement(appelId: string, chemin: string): 
 }
 
 /** L'élève confirme l'envoi au coach, puis la transcription démarre toute seule. */
-export async function soumettreAppel(p: { id: string; bien: string; bloque: string; resultat: ResultatAppel | null; prospectInforme: boolean }) {
+export async function soumettreAppel(p: { id: string; bien: string; bloque: string; reecoute: boolean; resultat: ResultatAppel | null; prospectInforme: boolean }) {
   const { error } = await db.rpc("appel_eleve_soumettre", {
     p_id: p.id,
     p_bien: p.bien,
     p_bloque: p.bloque,
     p_resultat: p.resultat,
     p_prospect_informe: p.prospectInforme,
+    p_reecoute: p.reecoute,
   });
   if (error) throw error;
   // Si le lancement échoue (réseau), l'appel est quand même chez le coach, qui peut relancer la

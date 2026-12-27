@@ -163,13 +163,13 @@ export default function MonAppel() {
 
           {(a.auto_bien || a.auto_bloque) && (
             <section className="space-y-3 rounded-xl border border-border bg-card p-5" data-testid="mon-auto-analyse">
-              <h2 className="text-sm font-semibold">Ton auto-analyse</h2>
+              <h2 className="text-sm font-semibold">Ton auto-critique</h2>
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Ce que tu as bien fait</p>
                 <p className="mt-1 whitespace-pre-wrap text-sm">{a.auto_bien}</p>
               </div>
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Où tu as bloqué</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{/^1\. /.test(a.auto_bloque ?? "") ? "Ce que tu veux améliorer" : "Où tu as bloqué"}</p>
                 <p className="mt-1 whitespace-pre-wrap text-sm">{a.auto_bloque}</p>
               </div>
             </section>

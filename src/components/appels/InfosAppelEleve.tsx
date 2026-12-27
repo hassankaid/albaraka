@@ -1,13 +1,23 @@
 // Ce que l'élève a renseigné en envoyant son appel, affiché au coach à côté de l'appel :
-// son auto-analyse (2 questions obligatoires), le résultat d'un vrai appel et la fiche du lead.
+// son auto-critique (réécoute, 2 points bien faits, 2 points à améliorer), le résultat d'un vrai appel et la fiche du lead.
 // Cahier de Sidali du 07/11/2026, section 3 (« Lecteur synchronisé »).
+import { Headphones } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useFicheLead, type AppelDetail } from "@/hooks/useAppels";
 import { nomNature, nomResultat } from "@/lib/appels/eleve";
 
 export function InfosAppelEleve({ a, className }: { a: AppelDetail; className?: string }) {
   const { data: lead } = useFicheLead(a.id, a.lead_id);
-  if (a.origine !== "eleve") return null;
+  if (a.origine !== "eleve") {
+    // appel déposé par le coach : seulement l'auto-critique qu'il a collée, s'il y en a une
+    if (!a.auto_critique) return null;
+    return (
+      <section className={cn("rounded-xl border border-border bg-card p-5", className)} data-testid="infos-appel-eleve">
+        <h2 className="text-sm font-semibold">L'auto-critique de l'élève</h2>
+        <p className="mt-2 whitespace-pre-wrap text-sm">{a.auto_critique}</p>
+      </section>
+    );
+  }
   return (
     <section className={cn("space-y-4 rounded-xl border border-border bg-card p-5", className)} data-testid="infos-appel-eleve">
       <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
@@ -23,14 +33,21 @@ export function InfosAppelEleve({ a, className }: { a: AppelDetail; className?: 
       </div>
 
       <div>
-        <h2 className="text-sm font-semibold">L'auto-analyse de l'élève</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-sm font-semibold">L'auto-critique de l'élève</h2>
+          {a.auto_reecoute && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+              <Headphones className="h-3 w-3" /> Appel réécouté en entier
+            </span>
+          )}
+        </div>
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
           <div className="rounded-lg bg-emerald-500/5 p-3">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">Ce qu'il pense avoir bien fait</p>
             <p className="mt-1 whitespace-pre-wrap text-sm">{a.auto_bien || "—"}</p>
           </div>
           <div className="rounded-lg bg-amber-500/5 p-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">Où il dit avoir bloqué</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">{a.auto_reecoute ? "Ce qu'il pense devoir améliorer" : "Où il dit avoir bloqué"}</p>
             <p className="mt-1 whitespace-pre-wrap text-sm">{a.auto_bloque || "—"}</p>
           </div>
         </div>
