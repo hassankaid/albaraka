@@ -9,9 +9,12 @@
 // tout comme les calls ») : « Rappel fait » ouvre un compte rendu (statut des
 // calls + « RDV pris », commentaire, date de follow-up), chaque essai est tracé,
 // et les rappels déjà faits restent visibles et complétables en bas de l'onglet.
+//
+// 27/12/2026 (Sidali) : « Réaffecter » confie un rappel à un autre membre de l'équipe ;
+// une personne qui a déjà acheté n'entre plus dans la liste (résultat « client »).
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, ClipboardCheck, Eye, Loader2, MessageCircle, Phone, PhoneOff } from "lucide-react";
+import { Check, ChevronDown, ClipboardCheck, Eye, Loader2, MessageCircle, Phone, PhoneOff, UserRoundPen } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -22,6 +25,7 @@ import { useToast } from "@/hooks/use-toast";
 import { EncadreReponses, type FichePostConf } from "@/components/leads/ReponsesPostConf";
 import { MOTIFS_FOLLOW_UP } from "@/lib/leadConfig";
 import ChampsDateHeure from "@/components/followups/ChampsDateHeure";
+import ReaffecterFollowUp, { type MembrePossible } from "@/components/followups/ReaffecterFollowUp";
 import { estAVenir, heureDeBase } from "@/lib/followUps";
 import { cn } from "@/lib/utils";
 import { BadgeStatutRappel, dateFr, dernierCompteRendu, HistoriqueRappel, jourHeure, STATUTS_RAPPEL, type EntreeRappel } from "@/components/leads/RappelsPostConf";
@@ -33,13 +37,14 @@ export type ARappeler = FichePostConf & {
   telephone: string;
   email: string;
   closer_nom: string | null;
+  closer_id?: string | null;
   a_rappeler_at: string;
   contact_id?: string | null;
   historique?: EntreeRappel[];
 };
 
 export type RappelTraite = ARappeler & {
-  resultat: "fait" | "pas_de_reponse" | "reserve" | "expire" | null;
+  resultat: "fait" | "pas_de_reponse" | "reserve" | "expire" | "client" | null;
   traite_at: string | null;
 };
 
@@ -177,9 +182,10 @@ function FenetreCompteRendu({ rappel, onFerme }: { rappel: ARappeler | null; onF
   );
 }
 
-function DejaRappeles({ voirCloser, onCompteRendu, onOuvrirContact }: {
+function DejaRappeles({ voirCloser, onCompteRendu, onReaffecter, onOuvrirContact }: {
   voirCloser: boolean;
   onCompteRendu: (r: ARappeler) => void;
+  onReaffecter: (r: ARappeler) => void;
   onOuvrirContact?: (contactId: string) => void;
 }) {
   const { data, isLoading } = useRappelsTraites();
@@ -191,6 +197,7 @@ function DejaRappeles({ voirCloser, onCompteRendu, onOuvrirContact }: {
     const cr = dernierCompteRendu(r.historique);
     if (cr) return <BadgeStatutRappel statut={cr.statut} />;
     if (r.resultat === "reserve") return <BadgeStatutRappel statut="rdv_pris" className="opacity-80" />;
+    if (r.resultat === "client") return <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">Déjà client(e)</span>;
     if (r.resultat === "expire") return <span className="rounded-full border border-dashed px-2 py-0.5 text-[11px] text-muted-foreground">Non rappelé(e)</span>;
     return <span className="rounded-full border border-amber-400/60 bg-amber-400/10 px-2 py-0.5 text-[11px] font-medium text-amber-200">Compte rendu à faire</span>;
   };
@@ -228,7 +235,12 @@ function DejaRappeles({ voirCloser, onCompteRendu, onOuvrirContact }: {
                       Historique <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", deplie && "rotate-180")} />
                     </Button>
                   )}
-                  <Button size="sm" variant={cr ? "outline" : "default"} className="h-7 gap-1 text-xs" onClick={() => onCompteRendu(r)}>
+                  {!cr && r.resultat !== "client" && r.resultat !== "reserve" && (
+                    <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs" onClick={() => onReaffecter(r)}>
+                      <UserRoundPen className="h-3.5 w-3.5" />Réaffecter
+                    </Button>
+                  )}
+                  <Button size="sm" variant={cr || r.resultat === "client" ? "outline" : "default"} className="h-7 gap-1 text-xs" onClick={() => onCompteRendu(r)}>
                     <ClipboardCheck className="h-3.5 w-3.5" />{cr ? "Ajouter un compte rendu" : "Compte rendu"}
                   </Button>
                 </div>
@@ -250,6 +262,16 @@ export default function ARappelerAujourdhui({ voirCloser = false, onOuvrirContac
   const qc = useQueryClient();
   const { toast } = useToast();
   const [compteRendu, setCompteRendu] = useState<ARappeler | null>(null);
+  const [aConfier, setAConfier] = useState<ARappeler | null>(null);
+  const { data: membres } = useQuery({
+    queryKey: ["closers-possibles"],
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<MembrePossible[]> => {
+      const { data, error } = await (supabase.rpc as any)("closers_possibles");
+      if (error) throw error;
+      return (data ?? []) as MembrePossible[];
+    },
+  });
 
   const pasDeReponse = async (id: string) => {
     const { error } = await (supabase.rpc as any)("rdv_postconf_a_rappeler_traiter", { p_id: id, p_resultat: "pas_de_reponse" });
@@ -303,6 +325,10 @@ export default function ARappelerAujourdhui({ voirCloser = false, onOuvrirContac
                     <Button size="sm" variant="ghost" className="h-8 gap-1.5 text-muted-foreground" onClick={() => pasDeReponse(p.id)}>
                       <PhoneOff className="h-3.5 w-3.5" />Pas de réponse
                     </Button>
+                    <Button size="sm" variant="ghost" className="h-8 gap-1.5 text-muted-foreground" onClick={() => setAConfier(p)}
+                      title="Confier ce rappel à un autre membre de l'équipe" data-testid="bouton-reaffecter-rappel">
+                      <UserRoundPen className="h-3.5 w-3.5" />Réaffecter
+                    </Button>
                   </div>
                 </div>
               );
@@ -310,8 +336,14 @@ export default function ARappelerAujourdhui({ voirCloser = false, onOuvrirContac
           </div>
         </div>
       )}
-      <DejaRappeles voirCloser={voirCloser} onCompteRendu={setCompteRendu} onOuvrirContact={onOuvrirContact} />
+      <DejaRappeles voirCloser={voirCloser} onCompteRendu={setCompteRendu} onReaffecter={setAConfier} onOuvrirContact={onOuvrirContact} />
       <FenetreCompteRendu rappel={compteRendu} onFerme={() => setCompteRendu(null)} />
+      <ReaffecterFollowUp genre="rappel" fuId={aConfier?.id ?? null} nom={aConfier ? `${aConfier.prenom} ${aConfier.nom}` : undefined}
+        responsableId={aConfier?.closer_id} membres={membres ?? []} open={!!aConfier} onOpenChange={(v) => !v && setAConfier(null)}
+        onFait={() => {
+          qc.invalidateQueries({ queryKey: CLE_A_RAPPELER });
+          qc.invalidateQueries({ queryKey: CLE_TRAITES });
+        }} />
     </div>
   );
 }

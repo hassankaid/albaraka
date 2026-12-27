@@ -2,6 +2,7 @@
 // « Réaffecter » un follow-up (demande de Sidali, 11/12/2026) : la personne qui le suit,
 // ou le CEO, le confie à un autre membre de l'équipe. Date, heure et historique restent ;
 // la nouvelle personne est notifiée avec le message facultatif.
+// 27/12/2026 : la même fenêtre sert à confier un rappel de « À rappeler aujourd'hui ».
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -18,7 +19,19 @@ export interface MembrePossible {
   habituel: boolean;
 }
 
+const TEXTES = {
+  follow_up: {
+    rpc: "reaffecter_follow_up", quoi: "follow-up", onglet: "Mes follow-up",
+    aide: "la date, l'heure et l'historique ne changent pas.",
+  },
+  rappel: {
+    rpc: "rdv_postconf_reaffecter", quoi: "rappel", onglet: "À rappeler aujourd'hui",
+    aide: "les réponses au formulaire et l'historique suivent.",
+  },
+} as const;
+
 export default function ReaffecterFollowUp({
+  genre = "follow_up",
   fuId,
   nom,
   responsableId,
@@ -27,15 +40,17 @@ export default function ReaffecterFollowUp({
   onOpenChange,
   onFait,
 }: {
+  genre?: keyof typeof TEXTES;
   fuId: string | null;
   nom?: string;
-  responsableId?: string;
+  responsableId?: string | null;
   membres: MembrePossible[];
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onFait: () => void;
 }) {
   const { toast } = useToast();
+  const T = TEXTES[genre];
   const [nouveau, setNouveau] = useState("");
   const [message, setMessage] = useState("");
   const [envoi, setEnvoi] = useState(false);
@@ -49,16 +64,16 @@ export default function ReaffecterFollowUp({
   const confier = async () => {
     if (!fuId || !nouveau) return;
     setEnvoi(true);
-    const { error } = await (supabase as any).rpc("reaffecter_follow_up", {
+    const { error } = await (supabase as any).rpc(T.rpc, {
       p_id: fuId, p_nouveau: nouveau, p_message: message.trim() || null,
     });
     setEnvoi(false);
     if (error) {
-      toast({ title: "Follow-up non réaffecté", description: error.message, variant: "destructive" });
+      toast({ title: "Réaffectation impossible", description: error.message, variant: "destructive" });
       return;
     }
     const qui = membres.find((m) => m.id === nouveau)?.full_name ?? "le nouveau responsable";
-    toast({ title: "Follow-up réaffecté", description: `${qui} le retrouve dans « Mes follow-up » et a été prévenu(e).` });
+    toast({ title: `${T.quoi[0].toUpperCase()}${T.quoi.slice(1)} réaffecté`, description: `${qui} le retrouve dans « ${T.onglet} » et a été prévenu(e).` });
     onOpenChange(false);
     onFait();
   };
@@ -67,11 +82,11 @@ export default function ReaffecterFollowUp({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Réaffecter le follow-up</DialogTitle>
+          <DialogTitle>Réaffecter le {T.quoi}</DialogTitle>
           <DialogDescription>
             {nom ? <><strong>{nom}</strong> : </> : null}
-            la date, l'heure et l'historique ne changent pas. La personne choisie le retrouve dans
-            « Mes follow-up » et reçoit une notification.
+            {T.aide} La personne choisie le retrouve dans
+            « {T.onglet} » et reçoit une notification.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
