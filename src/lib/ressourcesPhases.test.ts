@@ -56,6 +56,17 @@ describe("rangerRessources", () => {
     expect(setting.total).toBe(3); // le chapitre brouillon est exclu
   });
 
+  it("le même script posé dans deux chapitres n'apparaît qu'une fois", () => {
+    const pdf = () => ({ ...res("Script - Appel découverte ADS", "script_interne"), url: "stockage:c19/ads.pdf" });
+    const formation: FormationSource = {
+      id: "sc", slug: "parcours-setter-closer",
+      formation_modules: [mod("PARTIE 1 — SETTING", [chap("MODULE 10", [pdf()]), chap("Setting téléphonique AL BARAKA", [pdf()])])],
+    };
+    const setting = rangerRessources([formation]).find((p) => p.phase.cle === "setting")!;
+    expect(setting.scriptsInternes.map((r) => r.chapitreTitre)).toEqual(["MODULE 10"]);
+    expect(setting.total).toBe(1);
+  });
+
   it("n'affiche que les parcours de l'élève", () => {
     expect(rangerRessources([cm]).some((p) => p.phase.cle === "setting")).toBe(false);
     expect(rangerRessources([])).toEqual([]);

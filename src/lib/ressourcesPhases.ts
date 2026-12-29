@@ -118,15 +118,23 @@ export function titreDeLaPartie(titreModule: string): string {
     .join(" ");
 }
 
+// Un même fichier posé dans deux chapitres d'une phase (29/12/2026 : le script d'appel ADS du
+// module 10 et de « Setting téléphonique AL BARAKA ») ne s'affiche qu'une fois.
 function ressourcesDesModules(modules: ModuleSource[]): RessourceRangee[] {
   const ressources: RessourceRangee[] = [];
+  const vues = new Set<string>();
   for (const m of modules) {
     const chapitres = [...(m.formation_chapitres ?? [])]
       .filter((c) => c.status === "published")
       .sort((a, b) => a.ordre - b.ordre);
     for (const c of chapitres) {
       const rs = [...(c.chapitre_ressources ?? [])].sort((a, b) => a.ordre - b.ordre);
-      for (const r of rs) ressources.push({ ...r, chapitreId: c.id, chapitreTitre: c.titre });
+      for (const r of rs) {
+        const cle = `${r.titre}|${r.url}`;
+        if (vues.has(cle)) continue;
+        vues.add(cle);
+        ressources.push({ ...r, chapitreId: c.id, chapitreTitre: c.titre });
+      }
     }
   }
   return ressources;
