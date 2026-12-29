@@ -241,6 +241,20 @@ interface Gabarit { name: string; subject: string; preheader: string; body: stri
 function gabarits(f: Fiche): Record<number, Gabarit> {
   const CTA = cta(f.whatsapp);
   return {
+    // Rattrapage, jamais envoyé automatiquement : le groupe de la semaine a changé
+    // après l'envoi de la confirmation (29/12/2026, groupe suspendu par Meta).
+    // Exige `recus_avant` : seuls ceux qui ont l'ancien lien le reçoivent.
+    40: {
+      name: "Nouveau lien WhatsApp",
+      subject: `Le bon lien pour rejoindre le groupe WhatsApp`,
+      preheader: "Le lien que tu as reçu ne fonctionne plus, voici le nouveau.",
+      body: `<p>Salamou ‘alaykoum {{FIRST_NAME}},</p>
+${p(`Le lien du groupe WhatsApp que tu as reçu ne fonctionne plus. Voici le nouveau :`)}
+<p><a href="${f.whatsapp}">► Je rejoins la communauté WhatsApp</a></p>
+${p(`C'est là que tu recevras les rappels et le lien de la conférence de dimanche à ${f.heure}.`)}
+${p(`À dimanche inchaAllah.`)}
+${SIG}`,
+    },
     20: {
       name: "Confirmation inscription",
       subject: `🎟️ Ton inscription est confirmée`,
@@ -748,9 +762,21 @@ serve(async (req) => {
   }
   const exclusSet = new Set((exclus || []).map((e: any) => String(e.email).toLowerCase().trim()));
 
+  // Seq 40 : seulement ceux dont la confirmation (seq 20) est partie avant le
+  // changement de groupe. Les inscrits suivants ont déjà le bon lien.
+  let concernes: Set<string> | null = null;
+  if (seq === 40) {
+    const avant = Date.parse(String(body?.recus_avant ?? ""));
+    if (!Number.isFinite(avant) || !fiche.groupe_renseigne || exclusErr) {
+      return new Response(JSON.stringify({ error: "recus_avant_ou_groupe_ou_exclusions_manquants" }), { status: 400 });
+    }
+    const confirmations = await loadAll(supabase, "email_campaign_sends", "recipient_email, sent_at", { campaign_slug: fiche.campaign_slug, email_seq: 20, status: "sent" }, "id");
+    concernes = new Set(confirmations.filter((c: any) => Date.parse(c.sent_at) < avant).map((c: any) => c.recipient_email.toLowerCase().trim()));
+  }
+
   const restants = recipients.filter((r: any) => {
     const email = r.email.toLowerCase().trim();
-    return !alreadySentSet.has(email) && !exclusSet.has(email);
+    return !alreadySentSet.has(email) && !exclusSet.has(email) && (!concernes || concernes.has(email));
   });
   const nbExclus = recipients.filter((r: any) => exclusSet.has(r.email.toLowerCase().trim())).length;
   const todo = restants.slice(0, maxRecipients);
