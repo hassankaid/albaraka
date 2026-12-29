@@ -677,7 +677,9 @@ def noter_liste(g, donnees, ok, absent=False):
     partiels = [p["libelle"] for p in points if p["fait"] == "partiel"]
     texte = f"{nombre} explication{'s' if score > 1 else ''} sur {len(points)} donnée{'s' if score > 1 else ''} au prospect."
     if absent:
-        texte = "Prospect absent à la conférence : le replay remplace le Zoom, le lien et l'horaire. " + texte
+        replay = any(p.get("absent") for p in g["liste"])
+        texte = ("Prospect absent à la conférence : " + ("le replay remplace le Zoom, le lien et l'horaire. " if replay
+                 else "le lien et l'horaire ne comptent pas. ") + texte)
     if manque:
         texte += " Il manquait : " + ", ".join(manque) + "."
     if partiels:
