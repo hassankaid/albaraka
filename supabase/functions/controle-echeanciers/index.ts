@@ -28,6 +28,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { type AbonnementStripe, ecartDeDate, jourParis, prochainPrelevementStripe } from "./ecart.ts";
 import { lireAbonnement as lireAbonnementAvec } from "./stripe.ts";
+import { appelInterne, refusInterne } from "../_shared/jeton_interne.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -54,6 +55,7 @@ function alerteSansPrelevement(client: string, prochaine: any, raison: string) {
 
 serve(async (req) => {
   const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
+  if (!(await appelInterne(supabase, req, "paiements"))) return refusInterne();
   const maintenant = Date.now();
   const essai = await req.json().then((b) => b?.essai === true).catch(() => false);
   const aujourdHui = jourParis(maintenant / 1000);
