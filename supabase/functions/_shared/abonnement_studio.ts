@@ -54,3 +54,39 @@ export function peutEcrire(
   if (actuelle.mode !== nouvelle.mode) return nouvelle.mode === "live" && estActif(nouvelle.statut);
   return estActif(nouvelle.statut) && !estActif(actuelle.statut);
 }
+
+// ── Recharge au mois (Sidali, 30/12/2026) : un paiement unique, sans prélèvement automatique. ──
+
+/** Prix d'un mois de Studio, en centimes. */
+export const RECHARGE_CENTIMES = 1000;
+export const USAGE_RECHARGE = "studio_recharge";
+
+export interface RechargePayee {
+  p_user_id: string;
+  p_mode: "test" | "live";
+  p_session: string;
+  p_payment_intent: string | null;
+  p_montant: number;
+  p_email: string | null;
+  p_nom: string | null;
+}
+
+/**
+ * Paramètres de `enregistrer_recharge_studio` tirés d'une session Stripe Checkout, ou null
+ * si ce n'est pas une recharge Studio payée. Même lecture au retour de l'élève et dans le webhook.
+ */
+export function rechargePayee(session: AboStripe): RechargePayee | null {
+  const userId = session?.metadata?.user_id;
+  if (session?.metadata?.usage !== USAGE_RECHARGE || session.mode !== "payment" || !userId) return null;
+  if (session.payment_status !== "paid" || !(session.amount_total > 0)) return null;
+  const pi = session.payment_intent;
+  return {
+    p_user_id: userId,
+    p_mode: session.livemode ? "live" : "test",
+    p_session: session.id,
+    p_payment_intent: typeof pi === "string" ? pi : pi?.id ?? null,
+    p_montant: session.amount_total / 100,
+    p_email: session.customer_details?.email ?? session.customer_email ?? null,
+    p_nom: session.customer_details?.name ?? null,
+  };
+}

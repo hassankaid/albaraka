@@ -1,4 +1,4 @@
-// Studio vidéo : accueil (les outils, le format hybride étant verrouillé sans abonnement) et « Mes vidéos ».
+// Studio vidéo : accueil (les outils, le format hybride étant verrouillé en version gratuite) et « Mes vidéos ».
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -62,7 +62,7 @@ export default function StudioAccueil() {
   const { data: montages, isLoading } = useMesMontages(user?.id);
   const visibles = (montages ?? []).filter((m) => m.statut !== "import");
   const { data: acces } = useStudioAcces();
-  // visible par tous, réservé à l'abonnement (Sidali, 01/11/2026) ; la base le vérifie aussi
+  // visible par tous, réservé à la version complète (Sidali, 01/11/2026) ; la base le vérifie aussi
   const hybrideVerrouille = !acces || acces.formule === "gratuit";
 
   return (
@@ -136,7 +136,7 @@ export default function StudioAccueil() {
             </div>
             {hybrideVerrouille ? (
               <Button asChild variant="outline" className="w-full">
-                <Link to="/studio/abonnement">Disponible avec l'abonnement</Link>
+                <Link to="/studio/abonnement">Disponible avec la version complète</Link>
               </Button>
             ) : (
               <Button asChild className="w-full">

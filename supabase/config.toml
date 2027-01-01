@@ -100,3 +100,7 @@ verify_jwt = false
 
 [functions.connecteur-equipe]
 verify_jwt = false
+
+# Rappel avant la fin d'un mois de Studio (01/2027) : appelée par pg_cron, jeton interne vérifié dans le code.
+[functions.studio-rappel-recharge]
+verify_jwt = false

@@ -1,22 +1,21 @@
-// Studio : abonnement à 10 €/mois TTC (5 vidéos par jour au lieu d'une), décision de
-// Sidali du 13/10/2026.
+// Studio : 10 € TTC pour un mois de version complète (5 vidéos par jour au lieu d'une).
+// Depuis janvier 2027, l'élève recharge lui-même : plus de prélèvement automatique
+// (décision de Sidali du 30/12/2026). Les abonnements encore en cours restent lisibles
+// et résiliables ici jusqu'à leur extinction.
 //
 // POST { action, ... }   Authorization: Bearer <jeton Supabase de l'élève>
-//   etat                 relit l'abonnement chez Stripe et renvoie le quota du jour
-//   souscrire            crée une page de paiement Stripe Checkout (abonnement mensuel)
-//   confirmer {session}  au retour de Stripe : enregistre l'abonnement
-//   regler               paiement refusé : renvoie la page Stripe de la facture à régler
-//   resilier / reprendre résiliation en fin de période, ou annulation de la résiliation
+//   etat                 quota du jour, date de fin, et abonnement encore en cours s'il y en a un
+//   recharger            crée une page de paiement Stripe (10 € une fois). Un ancien abonnement
+//                        dont le paiement est refusé est arrêté d'abord, pour que Stripe ne
+//                        retente plus rien. « souscrire » (onglet ouvert avant) fait pareil.
+//   confirmer {session}  au retour de Stripe : ouvre le mois (le webhook fait la même chose)
+//   resilier             arrête un abonnement en cours à la fin de la période payée
 //
-// L'état est relu chez Stripe à chaque « etat » (page « Abonnement Studio ») ; entre-temps,
-// stripe-webhook le met à jour à chaque paiement passé ou refusé (23/12/2026).
-// Mode test ou live selon studio_config.stripe_mode : clé STRIPE_TEST_SECRET_KEY ou
-// STRIPE_SECRET_KEY, prix studio_config.prix_test ou prix_live. Un abonnement n'est
-// valable que dans le mode courant (studio_est_abonne).
+// Mode test ou live selon studio_config.stripe_mode.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { aRegler, estActif, ligneAbonnement } from "../_shared/abonnement_studio.ts";
+import { aRegler, estActif, ligneAbonnement, RECHARGE_CENTIMES, rechargePayee, USAGE_RECHARGE } from "../_shared/abonnement_studio.ts";
 
 const ORIGINES = [
   "https://plateforme.albarakaecosysteme.com",
@@ -60,8 +59,7 @@ serve(async (req) => {
     const conf = Object.fromEntries((config ?? []).map((c: { cle: string; valeur: unknown }) => [c.cle, c.valeur]));
     const mode = conf.stripe_mode === "live" ? "live" : "test";
     const cle = Deno.env.get(mode === "live" ? "STRIPE_SECRET_KEY" : "STRIPE_TEST_SECRET_KEY");
-    const prix = conf[mode === "live" ? "prix_live" : "prix_test"] as string | undefined;
-    if (!cle || !prix) return json({ error: `Abonnement Studio pas encore configuré (${mode}).` }, 500);
+    if (!cle) return json({ error: `Paiement du Studio pas encore configuré (${mode}).` }, 500);
 
     const stripe = async (chemin: string, params?: Record<string, string>, methode = params ? "POST" : "GET") => {
       const r = await fetch(`https://api.stripe.com/v1/${chemin}`, {
@@ -107,26 +105,35 @@ serve(async (req) => {
     const { data: ouvert } = await admin.rpc("studio_ouvert", { p_user_id: user.id });
     if (!ouvert) return json({ error: "Le Studio n'est pas ouvert pour ton compte." }, 403);
 
-    if (action === "souscrire") {
-      // Statut relu chez Stripe : jamais un deuxième abonnement tant que le premier vit.
+    if (action === "recharger" || action === "souscrire") {
       if (actuel?.stripe_subscription_id) {
+        // Statut relu chez Stripe : on ne fait jamais payer un mois déjà prélevé tout seul.
         const sub = await stripe(`subscriptions/${actuel.stripe_subscription_id}`);
         await enregistrer(sub);
-        if (estActif(sub.status)) return json({ error: "Tu es déjà abonné au Studio." }, 409);
+        if (estActif(sub.status) && !sub.cancel_at_period_end) {
+          return json({ error: "Ton abonnement se renouvelle encore tout seul : résilie-le d'abord si tu préfères recharger toi-même." }, 409);
+        }
         if (aRegler(sub.status)) {
-          return json({ error: "Ton abonnement existe toujours : règle le paiement refusé pour le réactiver." }, 409);
+          await enregistrer(await stripe(`subscriptions/${sub.id}`, {}, "DELETE"));
+          const { data: ouvertes } = await stripe(`invoices?subscription=${sub.id}&status=open&limit=20`);
+          for (const f of ouvertes) await stripe(`invoices/${f.id}/void`, {});
         }
       }
       const base = origine && ORIGINES.includes(origine) ? origine : ORIGINES[0];
       const params: Record<string, string> = {
-        mode: "subscription",
-        "line_items[0][price]": prix,
+        mode: "payment",
+        "payment_method_types[0]": "card",
+        "line_items[0][price_data][currency]": "eur",
+        "line_items[0][price_data][unit_amount]": String(RECHARGE_CENTIMES),
+        "line_items[0][price_data][product_data][name]": "Studio AL BARAKA : 1 mois",
+        "line_items[0][price_data][product_data][description]": "5 nouvelles vidéos par jour pendant un mois. Paiement unique, sans prélèvement automatique.",
         "line_items[0][quantity]": "1",
         client_reference_id: user.id,
         "metadata[user_id]": user.id,
-        "metadata[usage]": "studio",
-        "subscription_data[metadata][user_id]": user.id,
-        "subscription_data[metadata][usage]": "studio",
+        "metadata[usage]": USAGE_RECHARGE,
+        "payment_intent_data[metadata][user_id]": user.id,
+        "payment_intent_data[metadata][usage]": USAGE_RECHARGE,
+        "payment_intent_data[description]": "Studio AL BARAKA : 1 mois",
         success_url: `${base}/studio/abonnement?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${base}/studio/abonnement`,
         locale: "fr",
@@ -143,33 +150,33 @@ serve(async (req) => {
     if (action === "confirmer") {
       const id = String(corps?.session_id ?? "");
       if (!/^cs_(test|live)_[A-Za-z0-9]+$/.test(id)) return json({ error: "Session de paiement invalide." }, 400);
-      const session = await stripe(`checkout/sessions/${id}?expand[]=subscription`);
+      const session = await stripe(`checkout/sessions/${id}`);
       if (session.client_reference_id !== user.id) return json({ error: "Ce paiement ne correspond pas à ton compte." }, 403);
-      if (session.status !== "complete" || !session.subscription) return json({ error: "Le paiement n'est pas terminé." }, 409);
-      await enregistrer(session.subscription);
+      const recharge = rechargePayee(session);
+      if (!recharge || recharge.p_user_id !== user.id) return json({ error: "Le paiement n'est pas terminé." }, 409);
+      const { data: res, error } = await admin.rpc("enregistrer_recharge_studio", recharge);
+      if (error) throw new Error(error.message);
+      // Le premier de l'élève ou du webhook à passer ici envoie la facture ; l'autre voit cree = false.
+      if (res?.cree && res.payment_id) {
+        const f = await fetch(`${url}/functions/v1/generate-client-invoice`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ payment_id: res.payment_id, send_email: true }),
+        }).catch((e) => e as Error);
+        if (f instanceof Error || !f.ok) console.error("[studio] facture non générée pour", res.payment_id, f instanceof Error ? f.message : f.status);
+      }
       return json(await quota());
     }
 
-    if (action === "regler") {
+    if (action === "resilier") {
       if (!actuel?.stripe_subscription_id) return json({ error: "Aucun abonnement Studio." }, 404);
-      const sub = await stripe(`subscriptions/${actuel.stripe_subscription_id}`);
-      await enregistrer(sub);
-      if (!aRegler(sub.status)) return json({ error: "Aucun paiement en attente : recharge la page." }, 409);
-      const { data: factures } = await stripe(`invoices?subscription=${sub.id}&status=open&limit=10`);
-      const facture = factures.find((f: { id: string }) => f.id === sub.latest_invoice) ?? factures[0];
-      if (!facture?.hosted_invoice_url) return json({ error: "Aucune facture à régler : contacte l'équipe." }, 409);
-      // La carte utilisée pour régler devient celle des prochains mois.
-      await stripe(`subscriptions/${sub.id}`, { "payment_settings[save_default_payment_method]": "on_subscription" });
-      return json({ url: facture.hosted_invoice_url });
+      await enregistrer(await stripe(`subscriptions/${actuel.stripe_subscription_id}`, { cancel_at_period_end: "true" }));
+      return json(await quota());
     }
 
-    if (action === "resilier" || action === "reprendre") {
-      if (!actuel?.stripe_subscription_id) return json({ error: "Aucun abonnement Studio." }, 404);
-      const sub = await stripe(`subscriptions/${actuel.stripe_subscription_id}`, {
-        cancel_at_period_end: action === "resilier" ? "true" : "false",
-      });
-      await enregistrer(sub);
-      return json(await quota());
+    // Onglet ouvert avant janvier 2027.
+    if (action === "regler" || action === "reprendre") {
+      return json({ error: "Le Studio se recharge maintenant au mois : actualise la page pour voir le nouveau bouton." }, 409);
     }
 
     return json({ error: "Action inconnue" }, 400);

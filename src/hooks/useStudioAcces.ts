@@ -1,6 +1,6 @@
-// Studio : qui y a accès, le quota du jour et l'abonnement à 10 €/mois (Sidali, 13/10/2026).
-// La base décide (studio_ouvert, studio_quota) ; l'edge function studio-abonnement relit
-// l'abonnement chez Stripe et crée la page de paiement.
+// Studio : qui y a accès, le quota du jour et la recharge à 10 € le mois, sans prélèvement
+// automatique (Sidali, 30/12/2026). La base décide (studio_ouvert, studio_quota) ; l'edge
+// function studio-abonnement crée la page de paiement et confirme la recharge.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -18,6 +18,10 @@ export interface QuotaStudio {
   duree_max_s?: number | null;
   /** Dernier prélèvement refusé : l'abonnement attend d'être réglé (23/12/2026). */
   a_regler?: boolean;
+  /** Ancien abonnement qui se prélève encore tout seul. */
+  renouvellement_auto?: boolean;
+  /** Fin de la version complète quand rien ne la renouvelle ; null sinon. */
+  fin_acces?: string | null;
 }
 
 export interface EtatAbonnement {
@@ -72,21 +76,14 @@ export function useActionsAbonnementStudio() {
   const queryClient = useQueryClient();
   const rafraichir = () => queryClient.invalidateQueries({ queryKey: ["studio"] });
   return {
-    souscrire: useMutation({
+    /** Paiement unique de 10 € : un mois de plus. */
+    recharger: useMutation({
       mutationFn: async () => {
-        const { url } = await appeler("souscrire");
-        window.location.assign(url);
-      },
-    }),
-    /** Paiement refusé : page Stripe de la facture de l'abonnement existant. */
-    regler: useMutation({
-      mutationFn: async () => {
-        const { url } = await appeler("regler");
+        const { url } = await appeler("recharger");
         window.location.assign(url);
       },
     }),
     confirmer: useMutation({ mutationFn: (session_id: string) => appeler("confirmer", { session_id }), onSuccess: rafraichir }),
     resilier: useMutation({ mutationFn: () => appeler("resilier"), onSuccess: rafraichir }),
-    reprendre: useMutation({ mutationFn: () => appeler("reprendre"), onSuccess: rafraichir }),
   };
 }

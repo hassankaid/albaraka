@@ -189,7 +189,7 @@ export function BlocDesign({ reglages, onChange }: { reglages: Reglages; onChang
                   <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
                     <Lock className="h-3 w-3 text-primary" /> Complet
                   </span>
-                  <span className="block text-[11px] text-muted-foreground">Avec l'abonnement : mot géant, styles, bruitages</span>
+                  <span className="block text-[11px] text-muted-foreground">Version complète : mot géant, styles, bruitages</span>
                 </Link>
               ) : (
                 <button

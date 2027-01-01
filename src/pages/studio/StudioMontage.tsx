@@ -166,7 +166,7 @@ export default function StudioMontage() {
   // ancienne vidéo avec une musique de fond : elle disparaît au prochain montage (décision 3A)
   const ancienFond = (m.reglages?.son as { fond?: string } | undefined)?.fond;
   const fondPerdu = !!ancienFond && ancienFond !== "aucun";
-  // format hybride sans abonnement : la vidéo reste téléchargeable, seule la relance est réservée
+  // format hybride en version gratuite : la vidéo reste téléchargeable, seule la relance est réservée
   const hybrideVerrouille = m.outil === "hybride" && acces?.formule === "gratuit";
 
   async function enregistrer(nouveaux: Reglages | null, titre: string) {
@@ -356,7 +356,7 @@ export default function StudioMontage() {
                   data-testid="hybride-verrouille"
                 >
                   <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-                  Le format hybride est réservé à l'abonnement : ta vidéo reste téléchargeable, mais la corriger et la relancer demande l'abonnement Studio.
+                  Le format hybride est réservé à la version complète : ta vidéo reste téléchargeable, mais recharge ton Studio pour la corriger et la relancer.
                 </Link>
               ) : (
                 <>

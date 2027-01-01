@@ -8,7 +8,7 @@ import {
   VERSION_CONTRAT_V3,
   type OffreV3,
 } from "../_shared/contrat_v3.ts";
-import { ligneAbonnement, peutEcrire } from "../_shared/abonnement_studio.ts";
+import { ligneAbonnement, peutEcrire, rechargePayee, USAGE_RECHARGE } from "../_shared/abonnement_studio.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -1638,6 +1638,10 @@ async function handleCheckoutCompleted(
   session: Record<string, unknown>,
 ): Promise<void> {
   const metadata = (session.metadata as Record<string, string>) || {};
+  if (metadata.usage === USAGE_RECHARGE) {
+    await handleStudioRecharge(supabase, session);
+    return;
+  }
   if (metadata.source !== "bon_commande") return;
 
   const details = (session.customer_details as Record<string, unknown>) || {};
@@ -2175,6 +2179,30 @@ async function synchroniserAbonnementStudio(
   } catch (e) {
     console.error("[studio] accès non mis à jour :", e);
   }
+}
+
+/**
+ * STUDIO — recharge d'un mois (paiement unique, 01/2027). L'élève est aussi confirmé au
+ * retour de la page Stripe : ici, on couvre celui qui ferme l'onglet avant. Idempotent par
+ * session (`cree`). Live uniquement : les évènements de test arrivent sur la même base.
+ */
+async function handleStudioRecharge(
+  supabase: SupabaseClient,
+  session: Record<string, unknown>,
+): Promise<void> {
+  const recharge = rechargePayee(session);
+  if (!recharge || recharge.p_mode !== "live") {
+    console.log(`[studio] recharge ${session.id} ignorée (test ou non payée)`);
+    return;
+  }
+  const { data, error } = await supabase.rpc("enregistrer_recharge_studio", recharge);
+  if (error) {
+    console.error(`[studio] recharge ${recharge.p_session} non enregistrée :`, error);
+    return;
+  }
+  const res = data as { cree?: boolean; fin?: string; payment_id?: string } | null;
+  console.log(`[studio] recharge ${recharge.p_session} : ${res?.cree ? "ouverte" : "déjà enregistrée"} jusqu'au ${res?.fin}`);
+  if (res?.cree && res.payment_id) triggerClientInvoice(res.payment_id);
 }
 
 /**

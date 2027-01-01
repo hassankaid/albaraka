@@ -129,6 +129,8 @@ function sanitize(s: string): string {
     .replace(/['']/g, "'");
 }
 
+const LIBELLE_RECHARGE_STUDIO = "Studio Al Baraka (1 mois)"; // recharge manuelle, 01/2027
+
 /**
  * Libellé de la ligne de facture, à partir du produit de la vente.
  *
@@ -147,6 +149,7 @@ function libelleFacture(produit: string | null | undefined): string {
   if (cle === "PASS AL BARAKA") return "Accès à la plateforme : Pass Al Baraka";
   if (cle === "PASS LIBERTY" || cle === "LIBERTY") return "Accès à la plateforme : Pass Liberty";
   if (cle === "ABONNEMENT STUDIO") return "Abonnement Studio Al Baraka (mensuel)";
+  if (cle === "STUDIO 1 MOIS") return LIBELLE_RECHARGE_STUDIO;
   return p;
 }
 
@@ -322,7 +325,9 @@ async function generateInvoicePdf(data: InvoicePdfData): Promise<Uint8Array> {
 
   // Row 1 : Description + montant
   // Studio : un abonnement sans fin prévue, pas une mensualité « n/N ».
-  const mensLabel = data.saleType === "studio"
+  const mensLabel = data.product === LIBELLE_RECHARGE_STUDIO
+    ? "Paiement unique"
+    : data.saleType === "studio"
     ? "Abonnement mensuel"
     : data.paymentNumber && data.totalPayments
     ? `Mensualite ${data.paymentNumber}/${data.totalPayments}`

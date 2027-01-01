@@ -132,7 +132,7 @@ export default function StudioFaceCamera({ outil = "face_camera" }: { outil?: Ou
   const visages = montage?.apercu?.visages ?? null;
   const preparationEchouee = montage?.statut === "erreur";
 
-  // réservé à l'abonnement (la base le vérifie aussi, studio_preparer et studio_lancer)
+  // réservé à la version complète (la base le vérifie aussi, studio_preparer et studio_lancer)
   if (outil === "hybride" && acces?.formule === "gratuit") return <Navigate to="/studio/abonnement" replace />;
 
   return (

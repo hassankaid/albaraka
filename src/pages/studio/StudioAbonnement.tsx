@@ -1,5 +1,7 @@
-// Studio : abonnement à 10 €/mois TTC pour 5 nouvelles vidéos par jour (Sidali, 13/10/2026).
-// Paiement sur la page Stripe ; au retour (?session_id=…) l'abonnement est confirmé.
+// Studio : recharge de 10 € TTC pour un mois à 5 nouvelles vidéos par jour. L'élève recharge
+// lui-même, rien n'est prélevé automatiquement (Sidali, 30/12/2026). Les anciens abonnements
+// encore en cours restent affichés et résiliables ici.
+// Paiement sur la page Stripe ; au retour (?session_id=…) le mois est ouvert.
 import { useEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { format } from "date-fns";
@@ -19,14 +21,13 @@ const AVANTAGES = [
   "Le motion design complet : mot géant derrière toi, styles, bruitages",
   "Face caméra et voix off, avec toute la bibliothèque de scripts",
   "Retouches et nouveaux rendus toujours illimités",
-  "Sans engagement : tu résilies en un clic",
 ];
 
 export default function StudioAbonnement() {
   const { toast } = useToast();
   const [params, setParams] = useSearchParams();
   const { data, isLoading, refetch } = useAbonnementStudio();
-  const { souscrire, regler, confirmer, resilier, reprendre } = useActionsAbonnementStudio();
+  const { recharger, confirmer, resilier } = useActionsAbonnementStudio();
   const sessionTraitee = useRef(false);
 
   // Retour de la page de paiement Stripe.
@@ -37,14 +38,14 @@ export default function StudioAbonnement() {
     confirmer
       .mutateAsync(session)
       .then(() => {
-        toast({ title: "Bienvenue dans l'abonnement Studio", description: "Tu as maintenant 5 nouvelles vidéos par jour." });
+        toast({ title: "Ton Studio est rechargé", description: "Tu as 5 nouvelles vidéos par jour pendant un mois." });
         refetch();
       })
-      .catch((e) => toast({ title: "Abonnement non confirmé", description: message(e), variant: "destructive" }))
+      .catch((e) => toast({ title: "Recharge non confirmée", description: message(e), variant: "destructive" }))
       .finally(() => setParams({}, { replace: true }));
   }, [params, confirmer, refetch, setParams, toast]);
 
-  const agir = async (action: typeof souscrire | typeof resilier, succes?: string) => {
+  const agir = async (action: typeof recharger | typeof resilier, succes?: string) => {
     try {
       await action.mutateAsync();
       if (succes) toast({ title: succes });
@@ -54,10 +55,16 @@ export default function StudioAbonnement() {
     }
   };
 
-  const abo = data?.abonnement;
-  const actif = !!data?.quota.abonne;
-  const aRegler = !actif && !!abo && ["past_due", "unpaid"].includes(abo.statut ?? "");
-  const fin = abo?.fin_periode ? format(new Date(abo.fin_periode), "d MMMM yyyy", { locale: fr }) : null;
+  const jour = (d: string) => format(new Date(d), "do MMMM yyyy", { locale: fr });
+  const q = data?.quota;
+  const actif = !!q?.abonne;
+  const auto = actif && !!q?.renouvellement_auto;
+  const boutonRecharge = (libelle: string) => (
+    <Button size="lg" className="w-full gap-2" onClick={() => agir(recharger)} disabled={recharger.isPending} data-testid="bouton-recharger">
+      {recharger.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
+      {libelle}
+    </Button>
+  );
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 p-4 md:p-6">
@@ -65,7 +72,7 @@ export default function StudioAbonnement() {
         <ArrowLeft className="h-4 w-4" /> Studio
       </Link>
       <div className="flex items-center gap-3">
-        <h1 className="font-heading text-3xl text-foreground">Abonnement Studio</h1>
+        <h1 className="font-heading text-3xl text-foreground">Mon Studio</h1>
         {data?.mode === "test" && <Badge variant="outline" className="border-amber-500/50 text-amber-600">mode test</Badge>}
       </div>
 
@@ -83,52 +90,48 @@ export default function StudioAbonnement() {
               </div>
               <div className="text-right">
                 <div className="text-3xl font-bold">10 €</div>
-                <div className="text-xs text-muted-foreground">par mois, TTC</div>
+                <div className="text-xs text-muted-foreground">le mois, TTC</div>
               </div>
             </div>
             <ul className="space-y-1.5">
-              {AVANTAGES.map((a) => (
+              {[...AVANTAGES, ...(auto ? [] : ["Un seul paiement de 10 € : rien n'est prélevé automatiquement ensuite"])].map((a) => (
                 <li key={a} className="flex items-center gap-2 text-sm">
                   <Check className="h-4 w-4 shrink-0 text-emerald-500" /> {a}
                 </li>
               ))}
             </ul>
 
-            {actif ? (
-              <div className="space-y-3 rounded-lg bg-muted/40 p-4 text-sm">
+            {auto ? (
+              <div className="space-y-3 rounded-lg bg-muted/40 p-4 text-sm" data-testid="abonnement-auto">
                 <p>
-                  <b className="text-emerald-600">Tu es abonné.</b>{" "}
-                  {abo?.resiliation_prevue
-                    ? `Ton abonnement s'arrête le ${fin} : tu gardes tes 5 vidéos par jour jusque-là.`
-                    : `Prochain renouvellement le ${fin}.`}
+                  <b className="text-emerald-600">Ton Studio est actif.</b> Ton ancien abonnement se renouvelle encore tout seul
+                  {data?.abonnement?.fin_periode ? `, le ${jour(data.abonnement.fin_periode)}` : ""}. Si tu préfères recharger toi-même, arrête-le : tu gardes ton mois déjà payé.
                 </p>
-                {abo?.resiliation_prevue ? (
-                  <Button variant="outline" onClick={() => agir(reprendre, "Abonnement repris")} disabled={reprendre.isPending} className="gap-2">
-                    {reprendre.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Garder mon abonnement
-                  </Button>
-                ) : (
-                  <Button variant="outline" onClick={() => agir(resilier, "Résiliation enregistrée")} disabled={resilier.isPending} className="gap-2">
-                    {resilier.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Résilier
-                  </Button>
-                )}
-              </div>
-            ) : aRegler ? (
-              <div className="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm" data-testid="paiement-a-regler">
-                <p>
-                  <b>Ton dernier paiement a été refusé.</b> En attendant, tu es en version gratuite. Règle-le, avec la même carte ou une autre, et tu retrouves tes 5 vidéos par jour.
-                </p>
-                <Button size="lg" className="w-full gap-2" onClick={() => agir(regler)} disabled={regler.isPending} data-testid="bouton-regler">
-                  {regler.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
-                  Régler mon paiement
+                <Button variant="outline" onClick={() => agir(resilier, "Prélèvement automatique arrêté")} disabled={resilier.isPending} className="gap-2">
+                  {resilier.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Arrêter le prélèvement automatique
                 </Button>
               </div>
+            ) : actif ? (
+              <div className="space-y-3 rounded-lg bg-muted/40 p-4 text-sm" data-testid="recharge-active">
+                <p>
+                  <b className="text-emerald-600">Ton Studio est actif{q?.fin_acces ? ` jusqu'au ${jour(q.fin_acces)}` : ""}.</b>{" "}
+                  Rien ne sera prélevé automatiquement. Tu peux recharger dès maintenant : le nouveau mois s'ajoute à la suite, tu ne perds aucun jour.
+                </p>
+                {boutonRecharge("Ajouter un mois pour 10 €")}
+              </div>
             ) : (
-              <Button size="lg" className="w-full gap-2" onClick={() => agir(souscrire)} disabled={souscrire.isPending} data-testid="bouton-souscrire">
-                {souscrire.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Crown className="h-4 w-4" />}
-                M'abonner pour 10 €/mois
-              </Button>
+              <div className="space-y-3">
+                {q?.a_regler && (
+                  <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm" data-testid="ancien-refuse">
+                    Ton dernier prélèvement a été refusé. Recharge quand tu veux : ton ancien abonnement est alors arrêté, et ce prélèvement ne sera plus retenté.
+                  </p>
+                )}
+                {boutonRecharge("Recharger un mois pour 10 €")}
+              </div>
             )}
-            {!actif && <p className="text-center text-xs text-muted-foreground">Paiement sécurisé par Stripe. Sans abonnement : 1 nouvelle vidéo par jour, gratuitement, avec un motion design léger.</p>}
+            <p className="text-center text-xs text-muted-foreground">
+              Paiement sécurisé par Stripe.{!actif && " Sans recharge : 1 nouvelle vidéo par jour, gratuitement, avec un motion design léger."}
+            </p>
           </CardContent>
         </Card>
       )}
