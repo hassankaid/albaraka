@@ -83,6 +83,8 @@ export default function ClientInvoiceModal({
   const hasInvoice = !!invoice;
   const hasPdf = !!invoice?.html_path;
   const wasSentToClient = !!invoice?.email_sent_at;
+  // L'envoi part à l'adresse du compte de l'acheteur, portée par la facture, pas à celle du lead.
+  const destinataire = invoice?.client_email || clientEmail;
 
   // Reset testEmail à chaque ouverture
   useEffect(() => {
@@ -141,7 +143,7 @@ export default function ClientInvoiceModal({
       await sendInvoice.mutateAsync({ payment_id: paymentId });
       toast({
         title: "Facture envoyée au client",
-        description: clientEmail || "",
+        description: destinataire || "",
       });
     } catch (e: any) {
       toast({ title: "Erreur", description: e.message, variant: "destructive" });
@@ -318,14 +320,14 @@ export default function ClientInvoiceModal({
                 {wasSentToClient ? "Renvoi au client" : "Envoi au client"}
               </div>
               <div className="text-xs text-foreground/80">
-                Destinataire : <strong>{clientEmail ?? "—"}</strong>
+                Destinataire : <strong>{destinataire ?? "—"}</strong>
               </div>
               <Button
                 variant="default"
                 size="sm"
                 className="w-full gap-2"
                 onClick={handleSendToClient}
-                disabled={!clientEmail || busy}
+                disabled={!destinataire || busy}
               >
                 {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Mail className="h-3.5 w-3.5" />}
                 {wasSentToClient ? "Renvoyer au client" : "Envoyer au client"}

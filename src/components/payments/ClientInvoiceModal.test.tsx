@@ -60,9 +60,10 @@ describe("Fenêtre facture client", () => {
 
   it("facturer une société : envoie les informations saisies, pas avant d'avoir un nom", async () => {
     montantRec = null;
-    facture = { invoice_number: "FAC-2026-12-0001", html_path: "x.pdf", client_name: "CLIENTE TEST", client_siret: null, client_tva: null, created_at: "2026-12-31T10:00:00Z", amount: 413.65 };
+    facture = { invoice_number: "FAC-2026-12-0001", html_path: "x.pdf", client_name: "CLIENTE TEST", client_email: "compte@exemple.fr", client_siret: null, client_tva: null, created_at: "2026-12-31T10:00:00Z", amount: 413.65 };
     rendre();
     fireEvent.click(await screen.findByText("Facturer une société"));
+    expect(screen.getByText("compte@exemple.fr")).toBeInTheDocument();
     expect(screen.getByText("Refaire la facture").closest("button")).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Nom de la société"), { target: { value: "MA SOCIETE" } });
     fireEvent.change(screen.getByLabelText("SIRET (14 chiffres)"), { target: { value: "12345678900012" } });
