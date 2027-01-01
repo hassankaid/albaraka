@@ -673,9 +673,13 @@ export default function ChargesCard({
                     const isActive = !sp.end_date || sp.end_date >= today;
                     const startParsed = parseMonth(sp.start_date);
                     const endParsed = sp.end_date ? parseMonth(sp.end_date) : null;
+                    // Fixe déjà commencé : son début (et sa fin, une fois passée) ne se change plus ici.
+                    // Mois et année s'enregistraient séparément et décalaient tout l'historique.
+                    const debutFige = sp.start_date <= today;
+                    const finFigee = !isActive;
 
                     return (
-                      <div key={sp.id} className={cn(
+                      <div key={sp.id} data-testid="ligne-salaire" className={cn(
                         "rounded-xl border p-4 transition-all group",
                         isActive
                           ? "border-border bg-card shadow-sm"
@@ -692,19 +696,27 @@ export default function ChargesCard({
                               )}
                             </div>
 
-                            {/* Editable dates */}
+                            {/* Dates : figées dès que le fixe a commencé */}
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-[11px] text-muted-foreground">De</span>
-                              <Select value={String(startParsed.month)} onValueChange={v => handleUpdateSalaryDates(sp.id, { month: Number(v), year: startParsed.year }, endParsed)}>
-                                <SelectTrigger className="h-7 text-[11px] w-[110px]"><SelectValue /></SelectTrigger>
-                                <SelectContent>{MONTHS.map((m, i) => <SelectItem key={i} value={String(i + 1)}>{m}</SelectItem>)}</SelectContent>
-                              </Select>
-                              <Select value={String(startParsed.year)} onValueChange={v => handleUpdateSalaryDates(sp.id, { month: startParsed.month, year: Number(v) }, endParsed)}>
-                                <SelectTrigger className="h-7 text-[11px] w-[72px]"><SelectValue /></SelectTrigger>
-                                <SelectContent>{buildYears().map(y => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent>
-                              </Select>
-                              <span className="text-[11px] text-muted-foreground">→</span>
-                              {endParsed ? (
+                              <span className="text-[11px] text-muted-foreground">{debutFige && !endParsed ? "Depuis" : "De"}</span>
+                              {debutFige ? (
+                                <span className="text-[11px] font-medium text-foreground" data-testid="debut-fige">{formatMonthYear(sp.start_date)}</span>
+                              ) : (
+                                <>
+                                  <Select value={String(startParsed.month)} onValueChange={v => handleUpdateSalaryDates(sp.id, { month: Number(v), year: startParsed.year }, endParsed)}>
+                                    <SelectTrigger className="h-7 text-[11px] w-[110px]"><SelectValue /></SelectTrigger>
+                                    <SelectContent>{MONTHS.map((m, i) => <SelectItem key={i} value={String(i + 1)}>{m}</SelectItem>)}</SelectContent>
+                                  </Select>
+                                  <Select value={String(startParsed.year)} onValueChange={v => handleUpdateSalaryDates(sp.id, { month: startParsed.month, year: Number(v) }, endParsed)}>
+                                    <SelectTrigger className="h-7 text-[11px] w-[72px]"><SelectValue /></SelectTrigger>
+                                    <SelectContent>{buildYears().map(y => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent>
+                                  </Select>
+                                </>
+                              )}
+                              {!(debutFige && !endParsed) && <span className="text-[11px] text-muted-foreground">→</span>}
+                              {endParsed && finFigee ? (
+                                <span className="text-[11px] font-medium text-foreground" data-testid="fin-figee">{formatMonthYear(sp.end_date)}</span>
+                              ) : endParsed ? (
                                 <>
                                   <Select value={String(endParsed.month)} onValueChange={v => handleUpdateSalaryDates(sp.id, startParsed, { month: Number(v), year: endParsed.year })}>
                                     <SelectTrigger className="h-7 text-[11px] w-[110px]"><SelectValue /></SelectTrigger>
@@ -715,7 +727,7 @@ export default function ChargesCard({
                                     <SelectContent>{buildYears().map(y => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent>
                                   </Select>
                                 </>
-                              ) : (
+                              ) : !debutFige && (
                                 <span className="text-[11px] text-muted-foreground italic">en cours</span>
                               )}
                             </div>
