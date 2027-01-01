@@ -45,16 +45,18 @@ Deno.serve(async (req) => {
 
   const { data, error } = await admin.rpc("studio_recharges_a_rappeler");
   if (error) return json({ error: error.message }, 500);
-  const liste = (data ?? []) as { id: string; email: string | null; nom: string | null; fin: string }[];
-  if (mode === "apercu") return json({ a_envoyer: liste.map((r) => ({ email: masquer(r.email ?? ""), fin: r.fin })) });
+  const liste = (data ?? []) as { origine: "recharge" | "abonnement"; id: string; email: string | null; nom: string | null; fin: string }[];
+  if (mode === "apercu") return json({ a_envoyer: liste.map((r) => ({ origine: r.origine, email: masquer(r.email ?? ""), fin: r.fin })) });
   if (mode !== "envoi") return json({ error: "mode_inconnu" }, 400);
 
   const bilan = { envoyes: 0, erreurs: 0 };
   for (const r of liste) {
     try {
       if (!r.email) throw new Error("élève sans adresse");
-      await envoyer(r.email, r, `studio-recharge-${r.id}`);
-      const { error: e } = await admin.from("studio_recharges").update({ rappel_le: new Date().toISOString() }).eq("id", r.id);
+      await envoyer(r.email, r, `studio-${r.origine}-${r.id}-${r.fin.slice(0, 10)}`);
+      const { error: e } = r.origine === "recharge"
+        ? await admin.from("studio_recharges").update({ rappel_le: new Date().toISOString() }).eq("id", r.id)
+        : await admin.from("studio_abonnements").update({ rappel_le: new Date().toISOString() }).eq("user_id", r.id);
       if (e) throw new Error(e.message);
       bilan.envoyes++;
     } catch (e) {

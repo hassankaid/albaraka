@@ -185,24 +185,39 @@ revoke all on function public.enregistrer_recharge_studio(uuid, text, text, text
 grant execute on function public.enregistrer_recharge_studio(uuid, text, text, text, numeric, text, text, timestamptz) to service_role;
 
 -- 4. Rappel par e-mail 3 jours avant la fin --------------------------------------------------
--- La dernière recharge de chaque élève, si elle finit dans les 3 jours et n'a pas eu son rappel.
+-- Deux cas : la dernière recharge de l'élève, et les abonnés automatiques que NOUS passons à la
+-- recharge (passage_recharge) : sans rappel, leur Studio s'arrêterait sans prévenir. Un élève
+-- qui a résilié de lui-même n'est pas relancé.
 -- Une fenêtre (et non un jour précis) : un passage manqué est rattrapé le lendemain.
+alter table public.studio_abonnements
+  add column if not exists passage_recharge boolean not null default false,
+  add column if not exists rappel_le timestamptz;
+
 create or replace function public.studio_recharges_a_rappeler()
- returns table (id uuid, user_id uuid, email text, nom text, fin timestamptz)
+ returns table (origine text, id uuid, user_id uuid, email text, nom text, fin timestamptz)
  language sql
  stable security definer
  set search_path to 'public'
 as $$
-  select r.id, r.user_id, p.email, p.full_name, r.fin
-    from public.studio_recharges r
-    join public.profiles p on p.id = r.user_id
-   where r.mode = 'live' and r.rappel_le is null
-     and r.fin > now()
-     and (r.fin at time zone 'Europe/Paris')::date <= (now() at time zone 'Europe/Paris')::date + 3
-     and not exists (select 1 from public.studio_recharges s where s.user_id = r.user_id and s.mode = 'live' and s.fin > r.fin)
-     and not exists (select 1 from public.studio_abonnements a
-                      where a.user_id = r.user_id and a.mode = 'live' and a.statut in ('active', 'trialing') and not a.resiliation_prevue)
-   order by r.fin;
+  with c as (
+    select 'recharge'::text as origine, r.id, r.user_id, r.fin
+      from public.studio_recharges r
+     where r.mode = 'live' and r.rappel_le is null
+       and not exists (select 1 from public.studio_abonnements a
+                        where a.user_id = r.user_id and a.mode = 'live' and a.statut in ('active', 'trialing')
+                          and (not a.resiliation_prevue or a.fin_periode > r.fin))
+    union all
+    select 'abonnement', a.user_id, a.user_id, a.fin_periode
+      from public.studio_abonnements a
+     where a.mode = 'live' and a.rappel_le is null and a.passage_recharge
+       and a.statut in ('active', 'trialing') and a.resiliation_prevue
+  )
+  select c.origine, c.id, c.user_id, p.email, p.full_name, c.fin
+    from c join public.profiles p on p.id = c.user_id
+   where c.fin > now()
+     and (c.fin at time zone 'Europe/Paris')::date <= (now() at time zone 'Europe/Paris')::date + 3
+     and not exists (select 1 from public.studio_recharges s where s.user_id = c.user_id and s.mode = 'live' and s.fin > c.fin)
+   order by c.fin;
 $$;
 revoke all on function public.studio_recharges_a_rappeler() from public, anon, authenticated;
 grant execute on function public.studio_recharges_a_rappeler() to service_role;
