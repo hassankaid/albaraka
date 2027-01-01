@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- maquettes Supabase */
-// « Récupération du cabinet » (11/12/2026) : brut, part du cabinet selon le pays,
-// net = base des commissions, reste dû.
+// « Récupération du cabinet » simplifiée (01/01/2027) : récupéré auprès du client,
+// encaissé sur le compte = base des commissions, date. Plus de taux.
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -42,22 +42,41 @@ const rendre = () =>
 beforeEach(() => muter.mockClear());
 
 describe("Récupération du cabinet", () => {
-  it("prend 15 % hors de France : 100 € récupérés → 85 € de base, 1 400 € restants", async () => {
+  it("calcule les commissions sur l'encaissé et le reste dû sur le récupéré", async () => {
     rendre();
     await waitFor(() => expect(screen.getByTestId("rappel-dossier")).toHaveTextContent("1 500,00"));
+    expect(screen.queryByText(/10 %|15 %/)).toBeNull();
+    expect(screen.queryByTestId("erreur")).toBeNull(); // rien en rouge avant la saisie
+    expect(screen.getByTestId("valider-recuperation")).toBeDisabled();
     fireEvent.change(screen.getByTestId("montant-brut"), { target: { value: "100" } });
+    expect(screen.queryByTestId("erreur")).toBeNull(); // deuxième case encore vide : pas de rouge
+    fireEvent.change(screen.getByTestId("montant-encaisse"), { target: { value: "82" } });
     const calcul = screen.getByTestId("calcul");
-    expect(calcul).toHaveTextContent("Part du cabinet (15 %)");
-    expect(calcul).toHaveTextContent("15,00");
-    expect(calcul).toHaveTextContent("85,00");
+    expect(calcul).toHaveTextContent("Base des commissions82,00");
     expect(calcul).toHaveTextContent("1 400,00");
     const coms = screen.getByTestId("commissions");
-    expect(coms).toHaveTextContent("4,25"); // 5 % de 85
-    expect(coms).toHaveTextContent("17,00"); // 20 % de 85
+    expect(coms).toHaveTextContent("4,10"); // 5 % de 82
+    expect(coms).toHaveTextContent("16,40"); // 20 % de 82
     expect(screen.getByTestId("ensuite")).toHaveTextContent("reste fermé jusqu'au solde");
     fireEvent.click(screen.getByTestId("valider-recuperation"));
     await waitFor(() => expect(muter).toHaveBeenCalled());
-    expect(muter.mock.calls[0][0]).toMatchObject({ saleId: "s1", montant: 100, taux: 15 });
+    expect(muter.mock.calls[0][0]).toMatchObject({ saleId: "s1", montant: 100, encaisse: 82 });
+  });
+
+  it("cliquer sur un libellé ne remplit pas « Tout le restant dû »", async () => {
+    rendre();
+    await waitFor(() => expect(screen.getByTestId("rappel-dossier")).toHaveTextContent("1 500,00"));
+    fireEvent.click(screen.getByText("Montant récupéré auprès du client"));
+    expect(screen.getByLabelText("Montant récupéré auprès du client")).toHaveValue("");
+  });
+
+  it("refuse un encaissé supérieur au récupéré", async () => {
+    rendre();
+    await waitFor(() => expect(screen.getByTestId("rappel-dossier")).toHaveTextContent("1 500,00"));
+    fireEvent.change(screen.getByTestId("montant-brut"), { target: { value: "100" } });
+    fireEvent.change(screen.getByTestId("montant-encaisse"), { target: { value: "120" } });
+    expect(screen.getByTestId("erreur")).toHaveTextContent("ne peut pas dépasser le montant récupéré");
+    expect(screen.getByTestId("valider-recuperation")).toBeDisabled();
   });
 
   it("refuse plus que le restant dû et annonce la réouverture au solde", async () => {

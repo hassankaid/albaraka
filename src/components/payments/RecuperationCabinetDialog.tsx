@@ -2,12 +2,13 @@
 // « Récupération du cabinet » (demande de Sidali, 10/12/2026 ; ses réponses du 11/12).
 //
 // Le cabinet d'avocats a récupéré une somme auprès du client, en tout ou en partie
-// du restant dû. On saisit le montant BRUT récupéré et la date ; le cabinet garde
-// sa part (10 % en France, 15 % ailleurs, modifiable). Ensuite :
-//   - la facture client est faite sur le brut (jamais envoyée au client) ;
-//   - les commissions de l'équipe sont calculées sur le net ;
-//   - partiel : le reste demeure perdu et le dossier reste chez le cabinet ;
-//   - soldé : la vente repasse payée et l'accès à la formation est rouvert.
+// du restant dû. Simplifié à la demande de Sidali (01/01/2027), trois cases :
+//   - montant récupéré auprès du client : facture client et baisse du reste dû ;
+//   - montant encaissé sur le compte de la société : base des commissions (les frais
+//     du cabinet et de la banque sont déjà partis, on ne les saisit plus) ;
+//   - date d'encaissement.
+// Partiel : le reste demeure perdu et le dossier reste chez le cabinet. Soldé : la
+// vente repasse payée et l'accès à la formation est rouvert.
 // Fonction enregistrer_recuperation_cabinet (CEO seul).
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -19,7 +20,6 @@ import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/use-toast";
 import { formatDateOnly } from "@/lib/formatDate";
 import { ROLE_LABELS } from "@/lib/roleConfig";
-import { partCabinet, tauxCabinet } from "@/lib/recouvrement";
 import { useEnregistrerRecuperation, useRecuperationsDeVente } from "@/hooks/useRecouvrement";
 
 const euros = (n: number) => `${Number(n).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
@@ -52,7 +52,7 @@ export default function RecuperationCabinetDialog({
   const historique = useRecuperationsDeVente(open ? saleId : null);
   const [montantTexte, setMontantTexte] = useState("");
   const [le, setLe] = useState(aujourdhui());
-  const [taux, setTaux] = useState<number>(10);
+  const [encaisseTexte, setEncaisseTexte] = useState("");
 
   const { data: dossier, isLoading } = useQuery({
     queryKey: ["dossier-recouvrement", saleId],
@@ -89,36 +89,43 @@ export default function RecuperationCabinetDialog({
   useEffect(() => {
     if (open) {
       setMontantTexte("");
+      setEncaisseTexte("");
       setLe(aujourdhui());
     }
   }, [open, saleId]);
-  useEffect(() => {
-    if (dossier?.rec) setTaux(tauxCabinet(dossier.rec.client_pays));
-  }, [dossier?.rec]);
 
   const restant = dossier?.restant ?? 0;
   const brut = lireMontant(montantTexte);
-  const { frais, net } = partCabinet(Number.isFinite(brut) ? brut : 0, taux);
+  const encaisse = lireMontant(encaisseTexte);
   const solde = Number.isFinite(brut) && Math.abs(brut - restant) < 0.005;
   const erreur = !dossier?.rec
     ? "Ce dossier n'est pas chez le cabinet : envoie-le d'abord au recouvrement."
     : !Number.isFinite(brut) || brut <= 0
-      ? "Indique le montant récupéré par le cabinet."
+      ? "Indique le montant récupéré auprès du client."
       : brut > restant + 0.001
         ? `Le montant récupéré ne peut pas dépasser le restant dû (${euros(restant)}).`
-        : !le || le > aujourdhui()
-          ? "Choisis une date d'encaissement passée ou aujourd'hui."
-          : null;
+        : !Number.isFinite(encaisse) || encaisse <= 0
+          ? "Indique le montant encaissé sur le compte Ethicarena."
+          : encaisse > brut + 0.001
+            ? `Le montant encaissé ne peut pas dépasser le montant récupéré (${euros(brut)}).`
+            : !le || le > aujourdhui()
+              ? "Choisis une date d'encaissement passée ou aujourd'hui."
+              : null;
+
+  // Une case encore vide n'est pas une erreur : on attend qu'elle soit remplie.
+  const erreurVisible = !isLoading && (!dossier?.rec || !le || le > aujourdhui()
+    || (!!montantTexte && !(brut > 0 && brut <= restant + 0.001))
+    || (!!montantTexte && !!encaisseTexte));
 
   const lignes = useMemo(
-    () => (dossier?.commissions ?? []).map((c) => ({ ...c, montant: Math.round(net * c.percentage) / 100 })),
-    [dossier?.commissions, net],
+    () => (dossier?.commissions ?? []).map((c) => ({ ...c, montant: Math.round(encaisse * c.percentage) / 100 })),
+    [dossier?.commissions, encaisse],
   );
 
   async function valider() {
     if (!saleId || erreur) return;
     try {
-      const r = await enregistrer.mutateAsync({ saleId, montant: brut, le, taux });
+      const r = await enregistrer.mutateAsync({ saleId, montant: brut, encaisse, le });
       // Facture client du montant brut, créée sans être envoyée (régénérable depuis la ligne).
       (supabase.functions as any)
         .invoke("generate-client-invoice", { body: { payment_id: r.payment_id, send_email: false } })
@@ -145,14 +152,14 @@ export default function RecuperationCabinetDialog({
             Récupération du cabinet
           </DialogTitle>
           <DialogDescription>
-            Le cabinet a récupéré une somme auprès du client : indique le montant récupéré (avant sa part) et la date.
+            À remplir quand l'argent est arrivé sur le compte Ethicarena.
           </DialogDescription>
         </DialogHeader>
 
         {isLoading ? (
           <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-3">
             <div className="rounded-lg border border-border bg-secondary/40 p-3 text-sm space-y-1" data-testid="rappel-dossier">
               <div className="font-semibold">{contactName ?? "Client"}</div>
               {dossier?.rec && (
@@ -164,46 +171,40 @@ export default function RecuperationCabinetDialog({
               {(historique.data ?? []).length > 0 && (
                 <div className="pt-1 text-xs text-muted-foreground space-y-0.5" data-testid="deja-recupere">
                   {(historique.data ?? []).map((h) => (
-                    <div key={h.id}>Déjà récupéré le {formatDateOnly(h.encaisse_le)} : {euros(h.montant_brut)} (net {euros(h.montant_net)})</div>
+                    <div key={h.id}>Déjà récupéré le {formatDateOnly(h.encaisse_le)} : {euros(h.montant_brut)} (encaissé {euros(h.montant_net)})</div>
                   ))}
                 </div>
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <label className="space-y-1">
-                <span className="text-sm font-medium">Montant récupéré</span>
-                <Input inputMode="decimal" placeholder="0,00" value={montantTexte} onChange={(e) => setMontantTexte(e.target.value)} data-testid="montant-brut" />
-                <button type="button" className="text-[11px] text-primary hover:underline" onClick={() => setMontantTexte(String(restant).replace(".", ","))}>
-                  Tout le restant dû
-                </button>
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <label htmlFor="montant-recupere" className="text-sm font-medium">Montant récupéré auprès du client</label>
+                  <button type="button" className="text-[11px] text-primary hover:underline" onClick={() => setMontantTexte(String(restant).replace(".", ","))}>
+                    Tout le restant dû
+                  </button>
+                </div>
+                <Input id="montant-recupere" inputMode="decimal" placeholder="0,00" value={montantTexte} onChange={(e) => setMontantTexte(e.target.value)} data-testid="montant-brut" />
+              </div>
+              <label className="block space-y-1">
+                <span className="text-sm font-medium">Montant encaissé sur le compte Ethicarena</span>
+                <Input inputMode="decimal" placeholder="0,00" value={encaisseTexte} onChange={(e) => setEncaisseTexte(e.target.value)} data-testid="montant-encaisse" />
+                <span className="block text-[11px] text-muted-foreground">Les commissions sont calculées sur ce montant.</span>
               </label>
-              <label className="space-y-1">
-                <span className="text-sm font-medium">Encaissé le</span>
+              <label className="block space-y-1">
+                <span className="text-sm font-medium">Date d'encaissement</span>
                 <Input type="date" value={le} max={aujourdhui()} onChange={(e) => setLe(e.target.value)} data-testid="date-encaissement" />
               </label>
             </div>
 
-            <div className="space-y-1.5">
-              <span className="text-sm font-medium">Part du cabinet</span>
-              <div className="flex gap-2" data-testid="taux">
-                {[10, 15].map((t) => (
-                  <Button key={t} type="button" size="sm" variant={taux === t ? "default" : "outline"} className="h-7 text-xs" onClick={() => setTaux(t)}>
-                    {t} %{t === 10 ? " (France)" : " (hors France)"}
-                  </Button>
-                ))}
-              </div>
-            </div>
-
             {erreur ? (
-              <div className="text-xs text-destructive" data-testid="erreur">{erreur}</div>
+              erreurVisible && <div className="text-xs text-red-400" data-testid="erreur">{erreur}</div>
             ) : (
               <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs space-y-0.5" data-testid="calcul">
-                <div className="flex justify-between"><span>Récupéré auprès du client (facture client)</span><span>{euros(brut)}</span></div>
-                <div className="flex justify-between text-muted-foreground"><span>Part du cabinet ({taux} %)</span><span>− {euros(frais)}</span></div>
-                <div className="flex justify-between font-semibold text-emerald-300 pt-0.5"><span>Net pour la société = base des commissions</span><span>{euros(net)}</span></div>
-                <div className="flex justify-between text-muted-foreground pt-1">
-                  <span>Reste dû après</span><span>{euros(Math.round((restant - brut) * 100) / 100)}</span>
+                <div className="flex justify-between font-semibold text-emerald-300"><span>Base des commissions</span><span>{euros(encaisse)}</span></div>
+                <div className="flex justify-between text-muted-foreground">
+                  <span>Reste dû par le client</span><span>{euros(Math.round((restant - brut) * 100) / 100)}</span>
                 </div>
               </div>
             )}
@@ -227,7 +228,7 @@ export default function RecuperationCabinetDialog({
               <div>
                 {solde
                   ? "Dossier soldé : la vente repasse payée et l'accès à la formation est rouvert."
-                  : "Le reste demeure perdu et le dossier reste chez le cabinet. L'accès à la formation reste fermé jusqu'au solde."}
+                  : "Le reste demeure perdu. L'accès à la formation reste fermé jusqu'au solde."}
               </div>
             </div>
           </div>

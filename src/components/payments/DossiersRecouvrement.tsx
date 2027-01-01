@@ -147,7 +147,10 @@ export default function DossiersRecouvrement({ open }: { open: boolean }) {
                   {vue !== "a_envoyer" && (
                     <TableCell className="text-right text-xs">
                       {d.recupere_brut > 0 ? (
-                        <span title={`Net pour la société : ${eur(d.recupere_net)}`}>{eur(d.recupere_brut)}</span>
+                        <span className="inline-flex flex-col">
+                          <span>{eur(d.recupere_brut)}</span>
+                          <span className="text-muted-foreground">encaissé {eur(d.recupere_net)}</span>
+                        </span>
                       ) : "—"}
                     </TableCell>
                   )}

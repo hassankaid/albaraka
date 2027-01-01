@@ -257,7 +257,6 @@ export interface Recuperation {
   id: string;
   payment_id: string;
   montant_brut: number;
-  taux: number;
   frais: number;
   montant_net: number;
   restant_apres: number;
@@ -272,7 +271,7 @@ export function useRecuperationsDeVente(saleId: string | null | undefined) {
     queryFn: async (): Promise<Recuperation[]> => {
       const { data, error } = await db
         .from("recouvrement_recuperations")
-        .select("id, payment_id, montant_brut, taux, frais, montant_net, restant_apres, encaisse_le, solde")
+        .select("id, payment_id, montant_brut, frais, montant_net, restant_apres, encaisse_le, solde")
         .eq("sale_id", saleId)
         .order("encaisse_le", { ascending: true });
       if (error) throw error;
@@ -280,7 +279,6 @@ export function useRecuperationsDeVente(saleId: string | null | undefined) {
       return (data ?? []).map((r: any) => ({
         ...r,
         montant_brut: Number(r.montant_brut),
-        taux: Number(r.taux),
         frais: Number(r.frais),
         montant_net: Number(r.montant_net),
         restant_apres: Number(r.restant_apres),
@@ -363,13 +361,13 @@ export function useEnvoyerAuRecouvrement() {
   });
 }
 
-/** « Récupération du cabinet » : montant brut, date, taux (10 % France, 15 % ailleurs). */
+/** « Récupération du cabinet » : récupéré auprès du client, encaissé sur le compte (base des commissions), date. */
 export function useEnregistrerRecuperation() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: { saleId: string; montant: number; le: string; taux: number }) => {
+    mutationFn: async (v: { saleId: string; montant: number; encaisse: number; le: string }) => {
       const { data, error } = await db.rpc("enregistrer_recuperation_cabinet", {
-        p_sale_id: v.saleId, p_montant: v.montant, p_encaisse_le: v.le, p_taux: v.taux,
+        p_sale_id: v.saleId, p_montant: v.montant, p_encaisse_le: v.le, p_encaisse: v.encaisse,
       });
       if (error) throw new Error(error.message);
       return data as { rec: string; payment_id: string; brut: number; frais: number; net: number;
