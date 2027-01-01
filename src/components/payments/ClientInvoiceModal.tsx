@@ -25,6 +25,7 @@ import {
   useClientInvoiceForPayment,
   useGeneratePdfOnly,
   useSendClientInvoice,
+  useFacturerSociete,
   getInvoiceSignedUrl,
 } from "@/hooks/useClientInvoice";
 
@@ -45,6 +46,8 @@ export default function ClientInvoiceModal({
   const { data: invoice, isLoading } = useClientInvoiceForPayment(paymentId);
   const generatePdf = useGeneratePdfOnly();
   const sendInvoice = useSendClientInvoice();
+  const facturerSociete = useFacturerSociete();
+  const [societe, setSociete] = useState<{ societe: string; siret: string; tva: string } | null>(null);
 
   const ceoEmail = profile?.email || "";
   const [testEmail, setTestEmail] = useState<string>(ceoEmail);
@@ -85,6 +88,7 @@ export default function ClientInvoiceModal({
   useEffect(() => {
     if (open && ceoEmail) setTestEmail(ceoEmail);
   }, [open, ceoEmail]);
+  useEffect(() => setSociete(null), [open, paymentId]);
 
   // ─── Actions ────────────────────────────────────────────────────────
   async function handleGenerate() {
@@ -104,6 +108,17 @@ export default function ClientInvoiceModal({
       toast({ title: "PDF régénéré" });
     } catch (e: any) {
       toast({ title: "Erreur", description: e.message, variant: "destructive" });
+    }
+  }
+
+  async function handleSociete() {
+    if (!paymentId || !societe) return;
+    try {
+      const res = await facturerSociete.mutateAsync({ payment_id: paymentId, ...societe });
+      setSociete(null);
+      toast({ title: "Facture au nom de la société", description: `${res?.invoice?.invoice_number} : vérifie le PDF, puis envoie-le.` });
+    } catch (e: any) {
+      toast({ title: "Erreur", description: e.message ?? String(e), variant: "destructive" });
     }
   }
 
@@ -146,7 +161,7 @@ export default function ClientInvoiceModal({
     }
   }
 
-  const busy = generatePdf.isPending || sendInvoice.isPending;
+  const busy = generatePdf.isPending || sendInvoice.isPending || facturerSociete.isPending;
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -230,7 +245,7 @@ export default function ClientInvoiceModal({
                 <div className="flex-1">
                   <div className="font-mono font-semibold text-foreground">{invoice.invoice_number}</div>
                   <div className="text-muted-foreground mt-0.5">
-                    Générée le {formatDateOnly(invoice.created_at.split("T")[0])}
+                    Au nom de {invoice.client_name} · générée le {formatDateOnly(invoice.created_at.split("T")[0])}
                     {invoice.payment_number && invoice.total_payments && (
                       <> · Mensualité {invoice.payment_number}/{invoice.total_payments}</>
                     )}
@@ -318,6 +333,45 @@ export default function ClientInvoiceModal({
             </div>
 
             <Separator />
+
+            {/* Facturer la société du client */}
+            {societe ? (
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Facturer une société</div>
+                {([["societe", "Nom de la société"], ["siret", "SIRET (14 chiffres)"], ["tva", "N° de TVA, par exemple FR…"]] as const).map(([cle, libelle]) => (
+                  <Input
+                    key={cle}
+                    aria-label={libelle}
+                    placeholder={libelle}
+                    value={societe[cle]}
+                    onChange={(e) => setSociete({ ...societe, [cle]: e.target.value })}
+                    className="h-8 text-xs"
+                  />
+                ))}
+                <p className="text-[11px] text-muted-foreground">
+                  Une nouvelle facture remplacera {invoice.invoice_number}. Les prochaines mensualités seront aussi
+                  au nom de la société. Le compte et le contrat du client ne changent pas.
+                </p>
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={handleSociete} disabled={!societe.societe.trim() || busy} className="gap-2">
+                    {facturerSociete.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    Refaire la facture
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setSociete(null)} disabled={busy}>Annuler</Button>
+                </div>
+              </div>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-xs gap-1.5 text-muted-foreground"
+                onClick={() => setSociete({ societe: invoice.client_siret ? invoice.client_name : "", siret: invoice.client_siret ?? "", tva: invoice.client_tva ?? "" })}
+                disabled={busy}
+              >
+                <FileText className="h-3 w-3" />
+                Facturer une société
+              </Button>
+            )}
 
             {/* Avancé : régénérer */}
             <Button

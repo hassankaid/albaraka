@@ -417,6 +417,7 @@ export default function Payments() {
           .from("client_invoices")
           .select("id, html_path, payment_id")
           .in("payment_id", ids)
+          .is("remplacee_le", null)
           .not("html_path", "is", null);
         existingInvoices = (invs || []).length;
       }
@@ -469,6 +470,7 @@ export default function Payments() {
             .from("client_invoices")
             .select("invoice_number, html_path")
             .eq("payment_id", p.id)
+            .is("remplacee_le", null)
             .maybeSingle();
 
           // Si "Forcer la régénération" est coché, on régénère TOUT, même les
@@ -538,6 +540,7 @@ export default function Payments() {
         .from("client_invoices")
         .select("invoice_number, html_path, client_name, paid_at")
         .in("payment_id", paidIds)
+        .is("remplacee_le", null)
         .not("html_path", "is", null);
       if (invErr) throw new Error(invErr.message);
 

@@ -13,6 +13,8 @@ export interface ClientInvoice {
   sale_id: string | null;
   contact_id: string | null;
   client_name: string;
+  client_siret: string | null;
+  client_tva: string | null;
   client_email: string | null;
   amount: number;
   payment_number: number | null;
@@ -35,6 +37,7 @@ export function useClientInvoiceForPayment(paymentId: string | null) {
         .from("client_invoices")
         .select("*")
         .eq("payment_id", paymentId)
+        .is("remplacee_le", null)
         .maybeSingle();
       if (error) throw error;
       return data ?? null;
@@ -97,6 +100,29 @@ export function useSendClientInvoice() {
     },
     onSuccess: (_, variables) => {
       qc.invalidateQueries({ queryKey: ["client-invoice", variables.payment_id] });
+    },
+  });
+}
+
+/** Mutation : facture une société ; une facture déjà émise est remplacée (sans envoi). */
+export function useFacturerSociete() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { payment_id: string; societe: string; siret: string; tva: string }) => {
+      const { payment_id, ...facturation } = input;
+      const { data, error } = await (supabase.functions as any).invoke("generate-client-invoice", {
+        body: { payment_id, send_email: false, facturation },
+      });
+      if (error) {
+        const corps = await error.context?.json?.().catch(() => null);
+        throw new Error(corps?.error || error.message);
+      }
+      if (data?.error) throw new Error(data.error);
+      return data;
+    },
+    onSuccess: (_, v) => {
+      qc.invalidateQueries({ queryKey: ["client-invoice", v.payment_id] });
+      qc.invalidateQueries({ queryKey: ["factures-vente"] });
     },
   });
 }

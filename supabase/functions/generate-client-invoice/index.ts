@@ -52,6 +52,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "https://esm.sh/pdf-lib@1.17.1";
 import { buildInvoiceEmailHtml, sendInvoiceEmail } from "./email.ts";
+import { lireFacturation, societeAImprimer } from "./facturation.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -169,8 +170,11 @@ interface InvoicePdfData {
   product: string;
   saleType: string | null;
   paymentCode: string | null; // affiché dans le PDF des factures d'acompte
+  remplace: string | null; // numéro de la facture annulée et remplacée
   client: {
     name: string;
+    siret: string | null;
+    tva: string | null;
     email: string | null;
     phone: string | null;
     address: string | null;
@@ -275,7 +279,18 @@ async function generateInvoicePdf(data: InvoicePdfData): Promise<Uint8Array> {
   if (data.client.phone) {
     drawText(page, data.client.phone, colRightX, y, { size: 9, font: helv, color: gray });
   }
+  // Société facturée : SIRET et numéro de TVA, demandés par son comptable.
+  for (const ligne of [data.client.siret && `SIRET : ${data.client.siret}`, data.client.tva && `TVA : ${data.client.tva}`]) {
+    if (!ligne) continue;
+    y -= 12;
+    drawText(page, ligne, colRightX, y, { size: 9, font: helv, color: gray });
+  }
   y -= 28;
+
+  if (data.remplace) {
+    drawText(page, `Cette facture annule et remplace la facture ${data.remplace}.`, margin, y, { size: 9, font: helvBold, color: dark });
+    y -= 34;
+  }
 
   // Bandeau "Code paiement personnel" — uniquement pour les factures d'acompte.
   // Visible et bien identifié pour que le client puisse le retrouver et que
@@ -411,6 +426,13 @@ Deno.serve(async (req) => {
     const send_email: boolean = body.send_email !== false;
     const email_to_override: string | undefined = body.email_to_override;
     const regenerate: boolean = body.regenerate === true;
+    // { societe, siret?, tva? } : facture la société de l'acheteur. Enregistré sur la
+    // vente, et la facture déjà émise est remplacée par une nouvelle.
+    let facturation: ReturnType<typeof lireFacturation> | null = null;
+    if (body.facturation) {
+      try { facturation = lireFacturation(body.facturation); }
+      catch (e: any) { return new Response(JSON.stringify({ error: e.message }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }); }
+    }
 
     if (!payment_id) return new Response(JSON.stringify({ error: "payment_id required" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
@@ -420,7 +442,7 @@ Deno.serve(async (req) => {
     const { data: payment, error: payErr } = await supabase
       .from("payments")
       .select(`id, sale_id, contact_id, payment_number, total_payments, amount, paid_at, status,
-               sales!payments_sale_id_fkey(id, product, sale_type, buyer_profile_id, contact_id),
+               sales!payments_sale_id_fkey(id, product, sale_type, buyer_profile_id, contact_id, facturation_societe, facturation_siret, facturation_tva),
                contacts!payments_contact_id_fkey(id, full_name, email, payment_code)`)
       .eq("id", payment_id).single();
     if (payErr || !payment) return new Response(JSON.stringify({ error: "Payment not found" }), { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -508,12 +530,31 @@ Deno.serve(async (req) => {
           .maybeSingle()
       : { data: null };
 
-    const clientName = (buyerProfile?.full_name || contact?.full_name || "Client").toString().trim();
+    const acheteur = (buyerProfile?.full_name || contact?.full_name || "Client").toString().trim();
     const clientEmail = (buyerProfile?.email || contact?.email || "").toString().trim();
     const clientPhone = (buyerProfile?.phone || contactFull?.phone_normalized || "").toString().trim() || null;
 
     // 2. Idempotence : facture existe ?
-    const { data: existing } = await supabase.from("client_invoices").select("*").eq("payment_id", payment_id).maybeSingle();
+    const { data: emise } = await supabase.from("client_invoices").select("*").eq("payment_id", payment_id).is("remplacee_le", null).maybeSingle();
+
+    if (facturation && sale) {
+      const champs = { facturation_societe: facturation.societe, facturation_siret: facturation.siret, facturation_tva: facturation.tva };
+      const { error: venteErr } = await supabase.from("sales").update(champs).eq("id", sale.id);
+      if (venteErr) return new Response(JSON.stringify({ error: "Impossible d'enregistrer la société", detail: venteErr }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      Object.assign(sale, champs);
+    }
+    // Facture à remplacer : déjà émise, avec un autre destinataire ou d'autres numéros.
+    const ancienne: any = facturation && emise?.html_path
+      && (emise.client_name !== facturation.societe || emise.client_siret !== facturation.siret || emise.client_tva !== facturation.tva)
+      ? emise : null;
+    const existing: any = ancienne ? null : emise;
+    const societe = societeAImprimer(sale, existing?.html_path ? existing : null);
+    const clientName = societe?.societe || acheteur;
+    let remplace: string | null = ancienne?.invoice_number ?? null;
+    if (existing?.remplace_id) {
+      const { data: r } = await supabase.from("client_invoices").select("invoice_number").eq("id", existing.remplace_id).maybeSingle();
+      remplace = r?.invoice_number ?? null;
+    }
 
     let invoiceRow: any = existing;
     let invoiceNumber: string;
@@ -521,13 +562,20 @@ Deno.serve(async (req) => {
 
     if (!existing) {
       // 3. Numérotation
-      const paidDate = new Date(payment.paid_at);
+      // Une facture de remplacement est numérotée au mois où elle est établie.
+      const paidDate = ancienne ? new Date() : new Date(payment.paid_at);
       const year = paidDate.getUTCFullYear();
       const month = paidDate.getUTCMonth() + 1;
       const { data: numData, error: numErr } = await supabase.rpc("next_client_invoice_number", { p_year: year, p_month: month });
       if (numErr || !numData) return new Response(JSON.stringify({ error: "Failed to generate invoice number", detail: numErr }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       invoiceNumber = numData as string;
       pdfPath = `clients/${contactId}/${invoiceNumber}.pdf`;
+
+      // L'ancienne facture sort de la liste avant la création : une seule valable par paiement.
+      if (ancienne) {
+        const { error: remErr } = await supabase.from("client_invoices").update({ remplacee_le: new Date().toISOString() }).eq("id", ancienne.id);
+        if (remErr) return new Response(JSON.stringify({ error: "Impossible de remplacer la facture", detail: remErr }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
 
       // Insert row sans pdf_path (sera updaté après upload)
       // v16 : adresses snapshot en MAJUSCULES dès l'insertion.
@@ -537,6 +585,9 @@ Deno.serve(async (req) => {
         sale_id: saleId,
         contact_id: contactId,
         client_name: clientName,
+        client_siret: societe?.siret ?? null,
+        client_tva: societe?.tva ?? null,
+        remplace_id: ancienne?.id ?? null,
         client_email: clientEmail || null,
         client_address: toUpperOrNull(buyerProfile?.address),
         client_postal_code: toUpperOrNull(buyerProfile?.postal_code),
@@ -548,6 +599,7 @@ Deno.serve(async (req) => {
         product: libelleFacture(sale?.product),
         paid_at: payment.paid_at,
       }).select().single();
+      if (insErr && ancienne) await supabase.from("client_invoices").update({ remplacee_le: null }).eq("id", ancienne.id);
       if (insErr) return new Response(JSON.stringify({ error: "Failed to insert invoice row", detail: insErr }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       invoiceRow = inserted;
     } else {
@@ -579,8 +631,11 @@ Deno.serve(async (req) => {
           product: invoiceRow.product || libelleFacture(sale?.product),
           saleType: sale?.sale_type || null,
           paymentCode: contact?.payment_code || null,
+          remplace,
           client: {
             name: clientName,
+            siret: societe?.siret ?? null,
+            tva: societe?.tva ?? null,
             email: clientEmail || null,
             phone: clientPhone,
             address: finalAddress,
@@ -656,7 +711,9 @@ Deno.serve(async (req) => {
       if (!toEmail) return new Response(JSON.stringify({ error: "No email to send to" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
       const emailHtml = buildInvoiceEmailHtml({
-        clientName,
+        clientName: acheteur, // on salue la personne, pas sa société
+        remplace,
+        societe: societe?.societe ?? null,
         invoiceNumber,
         amount: montantFacture,
         paidAt: payment.paid_at,

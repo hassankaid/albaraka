@@ -65,7 +65,7 @@ export function useFacturesDeVente(saleId: string | null | undefined) {
     queryFn: async () => {
       const [rec, fac] = await Promise.all([
         db.from("factures_recouvrement").select(CHAMPS).eq("sale_id", saleId),
-        db.from("client_invoices").select("id, invoice_number, payment_id, html_path, client_name").eq("sale_id", saleId),
+        db.from("client_invoices").select("id, invoice_number, payment_id, html_path, client_name").eq("sale_id", saleId).is("remplacee_le", null),
       ]);
       if (rec.error) throw rec.error;
       if (fac.error) throw fac.error;
