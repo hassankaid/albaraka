@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { commissionsDeLaPeriode, totauxCommissions } from "@/lib/finance/commissionsPeriode";
 import { fetchAllRows } from "@/lib/fetchAllRows";
 import { computePrevisionnel, ymd } from "@/lib/finance/previsionnel";
 
@@ -222,17 +223,8 @@ export function useFinancialData(dateRange?: FinancialDateRange | null) {
     ? allPayments.filter((p) => p.status === "paid" && inRange(p.paid_at, range))
     : allPayments.filter((p) => p.status === "paid");
 
-  // Commissions: filter by linked payment's due_date via sale_id
-  const filteredPaymentIds = range ? new Set(payments.map((p) => p.id)) : null;
-  const filteredSaleIds = range ? new Set(sales.map((s) => s.id)) : null;
-  const commissions = range
-    ? allCommissions.filter((c) => {
-        // Include if the commission's payment is in range, OR the sale is in range and it's a global commission
-        if (c.paid_at && inRange(c.paid_at, range)) return true;
-        if (filteredPaymentIds && c.sale_id && filteredSaleIds?.has(c.sale_id)) return true;
-        return false;
-      })
-    : allCommissions;
+  // Commissions : celles des échéances encaissées dans la période, comme le CA collecté.
+  const commissions = commissionsDeLaPeriode(allCommissions, range ? paidInPeriod : null);
 
   // Build contact map for quick lookup
   const contactMap = useMemo(() => new Map(contacts.map((c) => [c.id, c])), [contacts]);
@@ -294,19 +286,7 @@ export function useFinancialData(dateRange?: FinancialDateRange | null) {
   const impayesCount = salesLate.length + salesLost.length;
   const payesCount = salesPaid.length + salesInProgress.length;
 
-  const commissionsEngagees = commissions.filter((c) => c.status === "due" || c.status === "paid" || c.status === "invoiced");
-  const totalCommissions = commissionsEngagees.reduce((sum, c) => sum + (c.amount || 0), 0);
-  const commissionsPaid = commissions.filter((c) => c.status === "paid").reduce((sum, c) => sum + (c.amount || 0), 0);
-  const commissionsDue = commissions.filter((c) => c.status === "due" || c.status === "invoiced").reduce((sum, c) => sum + (c.amount || 0), 0);
-
-  // Estimation des commissions à verser au cycle suivant : commissions NON versées
-  // (statut ≠ paid/cancelled) liées aux paiements ENCAISSÉS dans la période (paidInPeriod).
-  // Les salaires fixes sont naturellement exclus (table commissions). Live : le montant
-  // grandit au fil des encaissements clients du mois.
-  const paidInPeriodIds = new Set(paidInPeriod.map((p) => p.id));
-  const commissionsNextCycle = allCommissions
-    .filter((c) => c.payment_id && paidInPeriodIds.has(c.payment_id) && c.status !== "paid" && c.status !== "cancelled")
-    .reduce((sum, c) => sum + (c.amount || 0), 0);
+  const { total: totalCommissions, aVerser: commissionsDue, versees: commissionsPaid } = totauxCommissions(commissions);
 
   // ── Charge range: use filter range or global ──
   const chargeRangeStart = range?.from ?? new Date(2020, 0, 1);
@@ -383,7 +363,7 @@ export function useFinancialData(dateRange?: FinancialDateRange | null) {
   const totalChargesCumul = totalSalariesCumul + totalFixedChargesCumul + totalAdsCumul;
 
   // Bénéfice = CA collecté - toutes les sorties (commissions + charges incl. ads)
-  const benefice = caCollecte - commissionsPaid - totalChargesCumul;
+  const benefice = caCollecte - totalCommissions - totalChargesCumul;
 
   // MRR: uses ALL payments (unfiltered) — MRR is its own time-series
   const mrrByMonth: Record<string, number> = {};
@@ -406,7 +386,7 @@ export function useFinancialData(dateRange?: FinancialDateRange | null) {
 
   // Treasury (includes ads spend)
   const tresoIn = caCollecte;
-  const tresoOut = commissionsPaid + totalChargesCumul;
+  const tresoOut = totalCommissions + totalChargesCumul;
   const tresoRemaining = tresoIn - tresoOut;
 
   const isLoading = salesQuery.isLoading || paymentsQuery.isLoading || commissionsQuery.isLoading || profilesQuery.isLoading || fixedChargesQuery.isLoading || contactsQuery.isLoading || salaryPeriodsQuery.isLoading || adsQuery.isLoading;
@@ -447,7 +427,6 @@ export function useFinancialData(dateRange?: FinancialDateRange | null) {
     commissions,
     commissionsPaid,
     commissionsDue,
-    commissionsNextCycle,
     benefice,
     totalSalariesMensuel,
     totalFixedChargesMensuel,

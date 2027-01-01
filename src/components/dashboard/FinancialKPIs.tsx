@@ -123,7 +123,6 @@ interface Props {
   profiles: ProfileInfo[];
   totalSalariesCumul: number;
   totalFixedChargesCumul: number;
-  commissionsPaid: number;
   activeSalaries: ActiveSalary[];
   activeCharges: ActiveCharge[];
   allPayments: Payment[];
@@ -296,7 +295,7 @@ export default function FinancialKPIs(props: Props) {
     caCollectePrevisionnel, caCollecteDuADate, caCollecteAtterrissage,
     prevAVenir, prevEchu, prevRetard, prevPerdu, prevResteList, tauxRealisation,
     sales, payments, paidInPeriod, contactMap, commissions, profiles,
-    totalSalariesCumul, totalFixedChargesCumul, commissionsPaid,
+    totalSalariesCumul, totalFixedChargesCumul,
     activeSalaries, activeCharges, allPayments, allSales,
     totalAdsCumul, roi,
     salaryPeriods = [], fixedChargesDetail = [], adsDetail = [], dateRange,
@@ -886,7 +885,7 @@ export default function FinancialKPIs(props: Props) {
       case "benefice": {
         const lines = [
           { label: "CA Collecté", amount: caCollecte, color: "text-[hsl(var(--kpi-paid))]", sign: "+" },
-          { label: "Commissions payées", amount: commissionsPaid, color: "text-foreground", sign: "−" },
+          { label: "Commissions", amount: totalCommissions, color: "text-foreground", sign: "−" },
           { label: "Salaires fixes", amount: totalSalariesCumul, color: "text-foreground", sign: "−" },
           { label: "Charges fixes", amount: totalFixedChargesCumul, color: "text-foreground", sign: "−" },
           { label: "Publicité", amount: totalAdsCumul, color: "text-foreground", sign: "−" },

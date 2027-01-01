@@ -72,7 +72,6 @@ function FinancialTab() {
         profiles={data.profiles}
         totalSalariesCumul={data.totalSalariesCumul}
         totalFixedChargesCumul={data.totalFixedChargesCumul}
-        commissionsPaid={data.commissionsPaid}
         activeSalaries={data.activeSalaries}
         activeCharges={data.activeCharges}
         allPayments={data.allPayments}
@@ -107,8 +106,8 @@ function FinancialTab() {
           tresoIn={data.tresoIn}
           tresoOut={data.tresoOut}
           tresoRemaining={data.tresoRemaining}
-          commissionsPaid={data.commissionsPaid}
-          commissionsNextCycle={data.commissionsNextCycle}
+          totalCommissions={data.totalCommissions}
+          commissionsDue={data.commissionsDue}
           totalSalariesCumul={data.totalSalariesCumul}
           totalFixedChargesCumul={data.totalFixedChargesCumul}
           totalAdsCumul={data.totalAdsCumul}

@@ -6,8 +6,8 @@ interface Props {
   tresoIn: number;
   tresoOut: number;
   tresoRemaining: number;
-  commissionsPaid: number;
-  commissionsNextCycle: number;
+  totalCommissions: number;
+  commissionsDue: number;
   totalSalariesCumul: number;
   totalFixedChargesCumul: number;
   totalAdsCumul: number;
@@ -22,16 +22,16 @@ function pct(part: number, total: number) {
   return Math.round((part / total) * 100);
 }
 
-export default function TreasuryCard({ tresoIn, tresoOut, tresoRemaining, commissionsPaid, commissionsNextCycle, totalSalariesCumul, totalFixedChargesCumul, totalAdsCumul }: Props) {
+export default function TreasuryCard({ tresoIn, tresoOut, tresoRemaining, totalCommissions, commissionsDue, totalSalariesCumul, totalFixedChargesCumul, totalAdsCumul }: Props) {
   const [showDetails, setShowDetails] = useState(false);
   const isPositive = tresoRemaining >= 0;
   const margin = tresoIn > 0 ? ((tresoRemaining / tresoIn) * 100).toFixed(1) : "0.0";
 
   const outbreakItems = [
-    { label: "Commissions", amount: commissionsPaid, color: "bg-orange-400" },
-    { label: "Salaires", amount: totalSalariesCumul, color: "bg-blue-400" },
-    { label: "Charges fixes", amount: totalFixedChargesCumul, color: "bg-gold-400" },
-    { label: "Publicité", amount: totalAdsCumul, color: "bg-rose-400" },
+    { label: "Commissions", amount: totalCommissions, note: commissionsDue > 0 ? `dont ${fmt(commissionsDue)} à verser` : null, color: "bg-orange-400" },
+    { label: "Salaires", amount: totalSalariesCumul, note: null, color: "bg-blue-400" },
+    { label: "Charges fixes", amount: totalFixedChargesCumul, note: null, color: "bg-gold-400" },
+    { label: "Publicité", amount: totalAdsCumul, note: null, color: "bg-rose-400" },
   ];
 
   return (
@@ -73,13 +73,6 @@ export default function TreasuryCard({ tresoIn, tresoOut, tresoRemaining, commis
                 </div>
                 <span className="text-sm font-bold text-foreground tabular-nums">{fmt(tresoIn)}</span>
               </div>
-              {/* Astérisque : commissions générées par les encaissements de la période, à verser au cycle suivant (live) */}
-              {commissionsNextCycle > 0 && (
-                <div className="flex items-center justify-between pl-[42px] mt-1.5">
-                  <p className="text-[10px] text-muted-foreground italic">* est. commissions à verser le mois prochain</p>
-                  <span className="text-[11px] font-semibold text-muted-foreground tabular-nums">{fmt(commissionsNextCycle)}</span>
-                </div>
-              )}
             </div>
 
             <div className="space-y-2">
@@ -121,6 +114,7 @@ export default function TreasuryCard({ tresoIn, tresoOut, tresoRemaining, commis
                           style={{ width: `${pct(item.amount, tresoOut)}%` }}
                         />
                       </div>
+                      {item.note && <p className="text-[10px] italic text-muted-foreground">{item.note}</p>}
                     </div>
                   ))}
                 </div>
